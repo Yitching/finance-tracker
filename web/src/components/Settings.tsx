@@ -726,7 +726,8 @@ export function Settings({
             <li>
               <b>Add Macro</b> → add a <b>Notification</b> trigger (search “Notification”) →{" "}
               <b>Notification Received</b>. Pick your bank and wallet apps (UOB TMRW, DBS, OCBC, GrabPay,
-              YouTrip…), any content. Allow notification access when asked.
+              YouTrip, Revolut…), any content. Allow notification access when asked. Travel wallets are fine:
+              foreign charges are converted to SGD and, during a trip, filed under it.
             </li>
             <li>
               Add the <b>HTTP Request</b> action (search “HTTP”) and set:
