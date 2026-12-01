@@ -40,6 +40,11 @@ export type Expense = {
   /** Added by a recurring expense: which one, and for which due date. */
   recurring_id?: string | null;
   recurring_on?: string | null;
+  /** The trip this belongs to; null = everyday spending (counts towards the month). */
+  trip_id?: string | null;
+  /** What a foreign charge said before conversion, e.g. 1200 JPY. `amount` is always SGD. */
+  original_amount?: number | null;
+  original_currency?: string | null;
   created_at: string;
 };
 
@@ -50,7 +55,7 @@ export type Expense = {
 export type PendingExpense = Omit<Expense, "amount"> & { amount: number | null };
 
 /** What you can change on an expense by editing it. */
-export type ExpensePatch = Partial<Pick<Expense, "item" | "amount" | "category" | "spent_at" | "note" | "card">>;
+export type ExpensePatch = Partial<Pick<Expense, "item" | "amount" | "category" | "spent_at" | "note" | "card" | "trip_id">>;
 
 export type MerchantRule = {
   merchant_key: string;

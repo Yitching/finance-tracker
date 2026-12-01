@@ -4,7 +4,13 @@ import type { Expense, ExpensePatch, PendingExpense, Remembered } from "./types"
 
 const HISTORY_DAYS = 62;
 
-const toExpense = (e: Expense) => ({ ...e, amount: Number(e.amount) });
+const toExpense = (e: Expense) => ({
+  ...e,
+  amount: Number(e.amount),
+  original_amount: e.original_amount == null ? null : Number(e.original_amount),
+});
+/** Everyday spending only: trips are kept apart from the month (see lib/trips.ts). */
+const everyday = (e: Expense) => !e.trip_id;
 const toPending = (e: PendingExpense) => ({ ...e, amount: e.amount === null ? null : Number(e.amount) });
 
 export function useLedger() {
@@ -29,7 +35,7 @@ export function useLedger() {
         .order("spent_at", { ascending: false }),
       supabase.from("price_memory").select("*").order("use_count", { ascending: false }).limit(200),
     ]);
-    if (exp.data) setExpenses(exp.data.map(toExpense));
+    if (exp.data) setExpenses(exp.data.map(toExpense).filter(everyday));
     if (pend.data) setPending(pend.data.map(toPending));
     if (mem.data) setMemory(mem.data.map((m) => ({ ...m, last_amount: Number(m.last_amount) })));
     setLoading(false);
@@ -94,14 +100,38 @@ export function useLedger() {
   );
 
   /** Explicit history query used by Spending and CSV export; home keeps its fast 62-day query. */
-  const getConfirmedRange = useCallback(async (from?: string, to?: string) => {
+  const getConfirmedRange = useCallback(async (from?: string, to?: string, includeTrips = false) => {
     let query = supabase.from("expenses").select("*").eq("status", "confirmed").order("spent_at", { ascending: false });
     if (from) query = query.gte("spent_at", from);
     if (to) query = query.lt("spent_at", to);
     const { data, error } = await query;
     if (error) throw error;
+    const rows = (data ?? []).map(toExpense);
+    return includeTrips ? rows : rows.filter(everyday);
+  }, []);
+
+  /** Every confirmed expense in one trip, newest first. */
+  const getTripExpenses = useCallback(async (tripId: string) => {
+    const { data, error } = await supabase
+      .from("expenses")
+      .select("*")
+      .eq("status", "confirmed")
+      .eq("trip_id", tripId)
+      .order("spent_at", { ascending: false });
+    if (error) throw error;
     return (data ?? []).map(toExpense);
   }, []);
+
+  /** File expenses under a trip (or back to everyday spending with null). */
+  const assignTrip = useCallback(
+    async (ids: string[], tripId: string | null) => {
+      if (!ids.length) return;
+      const { error } = await supabase.from("expenses").update({ trip_id: tripId }).in("id", ids);
+      if (error) throw error;
+      await refresh();
+    },
+    [refresh],
+  );
 
   /** Direct insert, no AI. Used by quick chips and "how much was X?" prompts. */
   const addDirect = useCallback(
@@ -128,7 +158,7 @@ export function useLedger() {
   const restore = useCallback(
     async (rows: PendingExpense[]) => {
       await supabase.from("expenses").insert(
-        rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, recurring_id, recurring_on }) => ({
+        rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, recurring_id, recurring_on, trip_id, original_amount, original_currency }) => ({
           id,
           item,
           amount,
@@ -142,6 +172,8 @@ export function useLedger() {
           // Only when set, so undo still works before the card migration is pushed.
           ...(card ? { card } : {}),
           ...(recurring_id ? { recurring_id, recurring_on } : {}),
+          ...(trip_id ? { trip_id } : {}),
+          ...(original_currency ? { original_amount, original_currency } : {}),
         })),
       );
       await refresh();
@@ -156,6 +188,11 @@ export function useLedger() {
       setExpenses(apply);
       setPending(apply);
       const { data: row } = await supabase.from("expenses").update(patch).eq("id", id).select().single();
+      // Moved into or out of a trip: it leaves (or joins) everyday spending.
+      if ("trip_id" in patch) {
+        await refresh();
+        return;
+      }
       // Renaming a captured charge teaches its merchant: "GRAB*A-6XYZ" → Grab / Transport from now on.
       if (row?.merchant && (patch.item || patch.category)) {
         await supabase.rpc("remember_merchant", {
@@ -196,6 +233,8 @@ export function useLedger() {
     addReceipt,
     addStatement,
     getConfirmedRange,
+    getTripExpenses,
+    assignTrip,
     addDirect,
     remove,
     restore,

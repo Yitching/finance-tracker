@@ -7,6 +7,7 @@ import { DayPicker } from "./DayPicker";
 import { CardsContext, cardFor } from "../lib/cards";
 import { BANK_SOURCES, CadenceContext, RepeatContext } from "../lib/recurringExpenses";
 import { RecurringTag, RepeatIcon } from "./RepeatIcon";
+import { foreignMoney, TripsContext } from "../lib/trips";
 
 type Props = {
   expenses: Expense[];
@@ -76,6 +77,9 @@ export function RecentList({ expenses, onDelete, onUpdate, limit }: Props) {
                     <span className="min-w-0 flex-1">
                       {/* The full name, wrapping onto more lines when it's long. */}
                       <span className="block font-medium break-words">{e.item}</span>
+                      {e.original_currency && e.original_amount != null && (
+                        <span className="block text-xs text-ink-faint tabular-nums">{foreignMoney(e.original_amount, e.original_currency)}</span>
+                      )}
                       {e.recurring_id && <RecurringTag cadence={cadenceOf[e.recurring_id]} />}
                       {e.note && <span className="block truncate text-xs text-ink-soft">📝 {e.note}</span>}
                     </span>
@@ -111,6 +115,8 @@ function EditRow({
   // "none" = you said no card, which also overrides a match from the bank alert.
   const initialCard = expense.card ?? cardFor(expense, cards)?.id ?? "none";
   const [card, setCard] = useState(initialCard);
+  const trips = useContext(TripsContext);
+  const [trip, setTrip] = useState<string | null>(expense.trip_id ?? null);
   const repeat = useContext(RepeatContext);
   const canRepeat = !!repeat && !expense.recurring_id;
   // Bank charges arrive by themselves: mark them as recurring instead of adding copies.
@@ -183,6 +189,22 @@ function EditRow({
           </div>
         )
       )}
+      {trips.length > 0 && (
+        <div className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4" role="group" aria-label="Trip">
+          {[{ id: null, label: "Everyday" }, ...trips.map((t) => ({ id: t.id as string | null, label: `${t.emoji} ${t.name}` }))].map((o) => (
+            <button
+              key={o.id ?? "everyday"}
+              onClick={() => setTrip(o.id)}
+              aria-pressed={trip === o.id}
+              className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition active:scale-95 ${
+                trip === o.id ? "bg-ink text-bg ring-ink" : "bg-card ring-line"
+              }`}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
       <DayPicker
         value={day}
         onChange={setDay}
@@ -210,6 +232,7 @@ function EditRow({
               category,
               note: note.trim() || null,
               ...(card !== initialCard ? { card } : {}),
+              ...(trip !== (expense.trip_id ?? null) ? { trip_id: trip } : {}),
               // Same time of day, new date
               ...(moved ? { spent_at: onDay(day, new Date(expense.spent_at)).toISOString() } : {}),
             });

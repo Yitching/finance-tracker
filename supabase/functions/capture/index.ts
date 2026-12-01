@@ -4,6 +4,8 @@
 // as a pending expense; OTPs, promos and incoming money are ignored.
 // Alerts that don't say how much (common for PayNow) still come in, with no
 // amount, and the Inbox asks you for it.
+// Foreign-currency charges (YouTrip, Revolut, cards abroad) are converted to SGD at that
+// day's rate, keeping the original amount; during a trip they're filed under the trip.
 //
 // Auth: the phone token from Settings, as "Authorization: Bearer ll_...",
 // "x-capture-token: ll_...", or "?token=ll_..." for tools that can't set headers. The app's test button may
@@ -33,6 +35,7 @@ type Verdict = {
   merchant: string | null;
   item: string | null;
   amount: number | null;
+  currency: string | null;
   category: Category;
 };
 
@@ -54,11 +57,15 @@ const classifyTool = {
       amount: {
         type: ["number", "null"],
         description:
-          "Amount spent in SGD. null if the notification doesn't show it (common for PayNow), or unless kind is spend. Never guess.",
+          "Amount spent, as a number in the currency it's shown in. null if the notification doesn't show it (common for PayNow), or unless kind is spend. Never guess.",
+      },
+      currency: {
+        type: ["string", "null"],
+        description: "ISO 4217 code of that amount, e.g. \"SGD\", \"JPY\", \"THB\". null when amount is null.",
       },
       category: { type: "string", enum: CATEGORIES },
     },
-    required: ["kind", "merchant", "item", "amount", "category"],
+    required: ["kind", "merchant", "item", "amount", "currency", "category"],
   },
 };
 
@@ -74,6 +81,7 @@ kind:
 - "incoming": money received, refunds, reversals, salary, interest. Read the direction carefully: "received from X" / "X sent you" is incoming; "sent to X" / "transferred to X" / "paid X" is spend.
 - "declined": failed, declined or cancelled transactions.
 - "other": anything else, including balance updates, statements, moving money between the user's own accounts or wallets (top-ups), and non-finance apps.
+  Travel wallets (YouTrip, Revolut, Wise, Trust): topping up the wallet, exchanging or converting currencies, and moving money between pockets are all "other". Only paying a merchant or sending money to someone is "spend".
 Emails:
 - A receipt or order/payment confirmation (Grab E-Receipt, GrabFood order, Shopee "order placed" / "payment confirmed", a card alert email) is "spend". Use the TOTAL actually paid, after discounts and vouchers, including delivery fees.
 - Shipping, delivery and "order is on the way" updates, rating requests, cancellations and refund emails are not new spending: "other", "declined" or "incoming".
@@ -82,10 +90,37 @@ Emails:
 For "spend":
 - merchant: the merchant or recipient exactly as written in the notification, e.g. "GRAB*A-6XYZ" or "NTUC FP-BEDOK".
 - item: a short friendly name in Title Case, e.g. "Grab", "NTUC FairPrice", "Shopee". For a transfer to a person, use their name; if the name is masked (e.g. "SEEXXX"), use "PayNow Transfer".
-- amount: the amount in SGD as a number. If only a foreign-currency amount is shown, use that number. If no amount is shown at all, null. Never guess.
+- amount: the amount actually spent, as a number, in the currency shown. If both SGD and a foreign amount are shown (e.g. "JPY 1,200 (SGD 10.85)"), use the SGD one. If no amount is shown at all, null. Never guess.
+- currency: the ISO code of that amount. "S$" or "SGD" → "SGD"; "¥" or "JPY" → "JPY" (unless it is clearly Chinese yuan, "CNY"); "฿" → "THB"; "₩" → "KRW"; "RM" → "MYR"; "US$" → "USD"; "€" → "EUR"; "£" → "GBP". A plain "$" in a Singapore bank alert is SGD. null when amount is null.
 - category: your best guess.
 For any other kind, set merchant, item and amount to null and category to "Others".
 Always answer by calling the classify_notification tool.`;
+
+/** "YYYY-MM-DD" in Singapore time. */
+function sgtDay(iso: string) {
+  return new Date(new Date(iso).getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Convert to SGD with the European Central Bank's reference rate for that day (via
+ * Frankfurter: free, no key; weekends use the last business day). null if the currency
+ * isn't covered or the service can't be reached, so the Inbox asks for the SGD amount.
+ */
+async function toSgd(amount: number, currency: string, day: string): Promise<number | null> {
+  const query = `${day}?from=${currency}&to=SGD&amount=${amount}`;
+  // The current address first, then the original one.
+  for (const base of ["https://api.frankfurter.dev/v1/", "https://api.frankfurter.app/"]) {
+    try {
+      const res = await fetch(base + query, { signal: AbortSignal.timeout(5000) });
+      if (!res.ok) continue;
+      const sgd = Number((await res.json())?.rates?.SGD);
+      if (Number.isFinite(sgd) && sgd > 0) return Math.round(sgd * 100) / 100;
+    } catch {
+      // Try the next address.
+    }
+  }
+  return null;
+}
 
 async function sha256Hex(s: string) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -232,7 +267,30 @@ Deno.serve(async (req) => {
 
   // No amount (e.g. "You've sent money to JOHN TAN via PayNow"): keep it anyway, the Inbox asks for it.
   const said = verdict.amount === null || verdict.amount === undefined ? NaN : Number(verdict.amount);
-  const amount = Number.isFinite(said) && said > 0 ? Math.round(said * 100) / 100 : null;
+  const shown = Number.isFinite(said) && said > 0 ? Math.round(said * 100) / 100 : null;
+  const currency = /^[A-Z]{3}$/.test(verdict.currency ?? "") ? verdict.currency! : "SGD";
+  const spentAt = incoming.sentAt ?? new Date().toISOString();
+  const spentDay = sgtDay(spentAt);
+
+  // Foreign currency: convert to SGD at that day's rate. If the rate can't be found, the
+  // amount stays empty and the Inbox asks for it in SGD; the original is kept either way.
+  let amount = shown;
+  if (shown !== null && currency !== "SGD") amount = await toSgd(shown, currency, spentDay);
+
+  // During a trip, foreign-currency charges belong to it (SGD ones stay everyday spending).
+  let tripId: string | null = null;
+  if (currency !== "SGD") {
+    const { data: trip } = await admin
+      .from("trips")
+      .select("id")
+      .eq("user_id", userId)
+      .lte("start_date", spentDay)
+      .gte("end_date", spentDay)
+      .order("start_date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    tripId = trip?.id ?? null;
+  }
 
   const merchant = verdict.merchant?.trim() || null;
   let item = verdict.item?.trim() || merchant || "Card payment";
@@ -263,6 +321,8 @@ Deno.serve(async (req) => {
       raw_input: text,
       external_id: incoming.externalId,
       ...(incoming.sentAt ? { spent_at: incoming.sentAt } : {}),
+      ...(currency !== "SGD" && shown !== null ? { original_amount: shown, original_currency: currency } : {}),
+      ...(tripId ? { trip_id: tripId } : {}),
     })
     .select()
     .single();
@@ -277,6 +337,12 @@ Deno.serve(async (req) => {
     await log("error", `save: ${error.message}`);
     return json({ error: "Couldn't save it" }, 500);
   }
-  await log("pending", amount === null ? "no amount" : null, row.id);
+  await log(
+    "pending",
+    amount === null
+      ? shown !== null ? `no SGD rate for ${currency}` : "no amount"
+      : currency !== "SGD" ? `${currency} ${shown} → SGD ${amount}${tripId ? " · trip" : ""}` : null,
+    row.id,
+  );
   return json({ status: "pending", expense: row, needsAmount: amount === null });
 });

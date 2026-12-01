@@ -227,6 +227,7 @@ Deno.serve(async (req) => {
     .from("expenses")
     .select("item, amount, category, spent_at, merchant, source")
     .eq("status", "confirmed")
+    .is("trip_id", null) // trips are kept apart from everyday spending
     .gte("spent_at", new Date(previous.from).toISOString())
     .lte("spent_at", new Date(now).toISOString())
     .limit(5000);

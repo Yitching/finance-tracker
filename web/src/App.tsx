@@ -4,7 +4,7 @@ import { supabase } from "./lib/supabase";
 import { useLedger } from "./lib/useLedger";
 import { findDuplicates } from "./lib/duplicates";
 import { shrinkPhoto } from "./lib/image";
-import { dateValue, dayLabel, money, onDay, startOfDay, startOfWeek } from "./lib/money";
+import { dateValue, dayLabel, money, moneyWhole, onDay, startOfDay, startOfWeek } from "./lib/money";
 import { CATEGORIES, type Expense, type PendingExpense, type Remembered } from "./lib/types";
 import { Login } from "./components/Login";
 import { QuickAdd } from "./components/QuickAdd";
@@ -34,6 +34,8 @@ import { billsOutlook, committedUntil, useBillPrefs } from "./lib/bills";
 import { CardsContext, useCardSettings } from "./lib/cards";
 import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
+import { TripsScreen } from "./components/TripsScreen";
+import { activeTrip, tripStats, TripsContext, useTrips } from "./lib/trips";
 import { DEFAULT_LAYOUT, moveSection, sectionLabel, toggleSection, useHomeLayout, type HomeLayout, type HomeSectionId } from "./lib/homeLayout";
 
 export default function App() {
@@ -50,7 +52,7 @@ export default function App() {
 }
 
 type Toast = { text: string; undo?: () => void };
-type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards";
+type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips";
 
 function Home() {
   const {
@@ -62,6 +64,8 @@ function Home() {
     addReceipt,
     addStatement,
     getConfirmedRange,
+    getTripExpenses,
+    assignTrip,
     addDirect,
     remove,
     restore,
@@ -84,6 +88,18 @@ function Home() {
   const [cardSettings, setCardSettings] = useCardSettings();
   const [categoryColours, setCategoryColours] = useCategoryColours();
   const recurringApi = useRecurringExpenses();
+  // Trips: travel spending kept out of the month. While one is on, quick add logs into it
+  // (the ✈️ switch above the input turns that off for a home bill).
+  const tripsApi = useTrips();
+  const currentTrip = useMemo(() => activeTrip(tripsApi.trips), [tripsApi.trips]);
+  const [tripOn, setTripOn] = useState(true);
+  const logTrip = currentTrip && tripOn ? currentTrip : null;
+  const [openTripId, setOpenTripId] = useState<string | null>(null);
+  const [currentTripExpenses, setCurrentTripExpenses] = useState<Expense[]>([]);
+  useEffect(() => {
+    if (!currentTrip) return;
+    void getTripExpenses(currentTrip.id).then(setCurrentTripExpenses).catch(() => {});
+  }, [currentTrip, getTripExpenses, expenses]);
   const [homeLayout, setHomeLayout] = useHomeLayout();
   // Arranging Home in place: each section gets ▲ ▼ and Hide / Show, on the real screen.
   const [arranging, setArranging] = useState(false);
@@ -330,6 +346,17 @@ function Home() {
     }
   }
 
+  /** While a trip is on (and its switch is on), file new entries under it. Returns the toast suffix. */
+  async function fileToTrip(ids: string[]) {
+    if (!logTrip || !ids.length) return "";
+    try {
+      await assignTrip(ids, logTrip.id);
+      return ` to ${logTrip.emoji} ${logTrip.name}`;
+    } catch {
+      return "";
+    }
+  }
+
   /** Midday on the picked day as ISO, or undefined for "now". */
   const spentAt = (d: string | null) => (d ? onDay(d).toISOString() : undefined);
   const forDay = (d: string | null) => (d ? ` for ${dayLabel(onDay(d).toISOString())}` : "");
@@ -348,8 +375,9 @@ function Home() {
       const { saved, missingPrice } = await addText(text, spentAt(day));
       if (saved.length) {
         const ids = saved.map((r) => r.id);
+        const where = await fileToTrip(ids);
         feedback("log");
-        showToast({ text: `Added ${describe(saved)}${forDay(day)}`, undo: () => void remove(ids) });
+        showToast({ text: `Added ${describe(saved)}${forDay(day)}${where}`, undo: () => void remove(ids) });
       }
       if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day }))]);
       if (!saved.length && !missingPrice.length) {
@@ -367,13 +395,15 @@ function Home() {
   async function handleChip(m: Remembered) {
     feedback("log");
     const row = await addDirect(m.display_name, m.last_amount, m.category, "chip", spentAt(day));
-    showToast({ text: `Added ${describe([row])}${forDay(day)}`, undo: () => void remove([row.id]) });
+    const where = await fileToTrip([row.id]);
+    showToast({ text: `Added ${describe([row])}${forDay(day)}${where}`, undo: () => void remove([row.id]) });
   }
 
   async function handleRemembered(item: string, amount: number, category: string) {
     const row = await addDirect(item, amount, category, "memory", spentAt(day));
+    const where = await fileToTrip([row.id]);
     feedback("log");
-    showToast({ text: `Added ${describe([row])}${forDay(day)}`, undo: () => void remove([row.id]) });
+    showToast({ text: `Added ${describe([row])}${forDay(day)}${where}`, undo: () => void remove([row.id]) });
   }
 
   // Receipt items go to the Inbox to check, since a photo can be misread.
@@ -383,6 +413,7 @@ function Home() {
       const { saved, store, notReceipt } = await addReceipt(await shrinkPhoto(file));
       if (saved.length) {
         const ids = saved.map((r) => r.id);
+        await fileToTrip(ids);
         showToast({
           text: `🧾 ${store ? `${store}: ` : ""}${describe(saved)} to check`,
           undo: () => void remove(ids),
@@ -429,9 +460,10 @@ function Home() {
   async function exportCsv(allHistory: boolean) {
     try {
       let rows: Expense[];
-      if (allHistory) rows = await getConfirmedRange();
+      if (allHistory) rows = await getConfirmedRange(undefined, undefined, true);
       else rows = await getConfirmedRange(period.from.toISOString(), period.to.toISOString());
-      const csv = ["Date,Description,Amount,Category,Source,Note", ...rows.map((r) => [r.spent_at.slice(0, 10), r.item, r.amount.toFixed(2), r.category, r.source, r.note ?? ""].map(csvCell).join(","))].join("\r\n");
+      const tripName = (id?: string | null) => (id ? (tripsApi.trips.find((t) => t.id === id)?.name ?? "Trip") : "");
+      const csv = ["Date,Description,Amount,Category,Source,Note,Trip,Original amount", ...rows.map((r) => [r.spent_at.slice(0, 10), r.item, r.amount.toFixed(2), r.category, r.source, r.note ?? "", tripName(r.trip_id), r.original_currency ? `${r.original_currency} ${r.original_amount}` : ""].map(csvCell).join(","))].join("\r\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a");
       a.href = url;
@@ -446,9 +478,10 @@ function Home() {
   async function handleAskedPrice(ask: { item: string; day: string | null }, amount: number) {
     setAskQueue((q) => q.slice(1));
     const row = await addDirect(ask.item, amount, "Others", "manual", spentAt(ask.day));
+    const where = await fileToTrip([row.id]);
     feedback("log");
     showToast({
-      text: `Added ${describe([row])}${forDay(ask.day)} · tap it to set a category`,
+      text: `Added ${describe([row])}${forDay(ask.day)}${where} · tap it to set a category`,
       undo: () => void remove([row.id]),
     });
   }
@@ -536,10 +569,11 @@ function Home() {
       <CardsContext.Provider value={cardSettings.cards}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
+      <TripsContext.Provider value={tripsApi.trips}>
       <div className="mx-auto flex min-h-dvh max-w-lg flex-col">
         {view === "spending" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <ScreenHeader title="Spending" onBack={goHome} action={<button onClick={() => open("insights")} className="rounded-full bg-ink px-3.5 py-2 text-sm font-bold text-bg shadow-sm transition active:scale-95">✨ Insights</button>} />
+            <ScreenHeader title="Spending" onBack={goHome} action={<span className="flex gap-2"><button onClick={() => { setOpenTripId(null); open("trips"); }} className="rounded-full bg-card px-3.5 py-2 text-sm font-bold shadow-sm ring-1 ring-line transition active:scale-95">✈️ Trips</button><button onClick={() => open("insights")} className="rounded-full bg-ink px-3.5 py-2 text-sm font-bold text-bg shadow-sm transition active:scale-95">✨ Insights</button></span>} />
             <div className="flex items-center gap-2 rounded-3xl bg-card p-1.5 shadow-sm ring-1 ring-line">
               <button
                 onClick={() => setPeriodKey(previous.key)}
@@ -625,6 +659,28 @@ function Home() {
                 onManageRecurring={() => open("settings")}
               />
             </Insights></div>
+        ) : view === "trips" ? (
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
+            <ScreenHeader
+              title={openTripId ? "Trip" : "Trips"}
+              subtitle={openTripId ? "Kept out of your monthly budget" : "Travel, kept apart from the month"}
+              onBack={() => (openTripId ? setOpenTripId(null) : goHome())}
+            />
+            <TripsScreen
+              trips={tripsApi.trips}
+              openTripId={openTripId}
+              onOpenTrip={setOpenTripId}
+              onSave={tripsApi.save}
+              onDelete={async (id) => {
+                await tripsApi.remove(id);
+                await refresh(); // its expenses rejoin everyday spending
+              }}
+              loadExpenses={getTripExpenses}
+              reloadKey={expenses}
+              onDeleteExpense={handleDelete}
+              onUpdateExpense={update}
+            />
+          </div>
         ) : view === "cards" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
             <ScreenHeader title="Cards" subtitle="Which card to use, and what you've earned" onBack={goHome} />
@@ -691,6 +747,7 @@ function Home() {
           </div>
         )}
       </div>
+      </TripsContext.Provider>
       </CadenceContext.Provider>
       </RepeatContext.Provider>
       </CardsContext.Provider>
@@ -749,6 +806,7 @@ function Home() {
     <CardsContext.Provider value={cardSettings.cards}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
+      <TripsContext.Provider value={tripsApi.trips}>
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col">
       <header className="@container flex items-center justify-between gap-3 px-5 pt-[max(env(safe-area-inset-top),1rem)] pb-3">
         <div className="min-w-0">
@@ -800,6 +858,31 @@ function Home() {
           <>
             {/* Pinned: only shows when charges need checking. */}
             {pending.length > 0 && <InboxBanner pending={pending} onOpen={() => open("inbox")} />}
+            {currentTrip && !arranging && (() => {
+              const s = tripStats(currentTrip, currentTripExpenses);
+              return (
+                <button
+                  onClick={() => {
+                    setOpenTripId(currentTrip.id);
+                    open("trips");
+                  }}
+                  className="animate-fade-up flex w-full items-center gap-3 rounded-3xl bg-card p-4 text-left shadow-sm ring-2 ring-accent/50 transition active:scale-[0.99]"
+                >
+                  <span className="text-3xl">{currentTrip.emoji}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold break-words">
+                      {currentTrip.name} · day {s.dayOf} of {s.days}
+                    </span>
+                    <span className="block text-sm text-ink-soft tabular-nums">
+                      {money(s.spent)} spent
+                      {currentTrip.budget !== null && ` of ${moneyWhole(currentTrip.budget)}`}
+                      {s.perDayLeft !== null && ` · ${money(s.perDayLeft)}/day left`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-sm font-bold text-accent">Open ›</span>
+                </button>
+              );
+            })()}
             {arranging ? (
               <>
                 <p className="rounded-2xl bg-card px-4 py-3 text-sm text-ink-soft ring-1 ring-line">
@@ -873,7 +956,16 @@ function Home() {
                       </div>
                     ) : null;
                   })}
-                <div className="text-center">
+                <div className="flex justify-center gap-4">
+                  <button
+                    onClick={() => {
+                      setOpenTripId(null);
+                      open("trips");
+                    }}
+                    className="text-xs font-medium text-ink-faint underline-offset-4 hover:underline"
+                  >
+                    ✈️ Trips
+                  </button>
                   <button
                     onClick={() => {
                       setArranging(true);
@@ -916,6 +1008,29 @@ function Home() {
             </div>
           ) : (
           <>
+          {currentTrip && (
+            <button
+              onClick={() => setTripOn((on) => !on)}
+              aria-pressed={tripOn}
+              className={`flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-left text-sm shadow-sm ring-1 transition active:scale-[0.99] ${
+                tripOn ? "bg-accent text-white ring-accent" : "bg-card ring-line"
+              }`}
+            >
+              <span className="text-lg">{currentTrip.emoji}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {tripOn ? (
+                  <>
+                    Logging to <b>{currentTrip.name}</b>
+                  </>
+                ) : (
+                  <>Logging to everyday spending</>
+                )}
+              </span>
+              <span className={`shrink-0 text-xs font-bold ${tripOn ? "text-white/90" : "text-accent"}`}>
+                {tripOn ? "Switch to everyday" : `Switch to ${currentTrip.name}`}
+              </span>
+            </button>
+          )}
           {askQueue[0] && (
             <AskPrice
               key={askQueue[0].item + askQueue.length}
@@ -939,7 +1054,8 @@ function Home() {
         </div>
       </div>
     </div>
-    </CadenceContext.Provider>
+    </TripsContext.Provider>
+      </CadenceContext.Provider>
       </RepeatContext.Provider>
       </CardsContext.Provider>
   );
