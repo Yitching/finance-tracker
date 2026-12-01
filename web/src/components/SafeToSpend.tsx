@@ -37,13 +37,26 @@ export function SafeToSpend({
   const tomorrow = tomorrowAllowance(s, budget, extra);
   const sliderMax = Math.max(50, Math.ceil((s.allowance * 3) / 10) * 10);
 
-  const big = s.budgetGone ? money(0) : money(Math.max(0, s.safeToday));
+  // The big number always answers "how much can I spend today?". Over today's share, it's a
+  // signed amount ("−$6.29 over today") so it can't be mistaken for money left, and tomorrow's
+  // (smaller) share is a line underneath rather than the headline.
+  const overToday = !s.budgetGone && s.safeToday < 0;
+  const tomorrowShare = overToday ? tomorrowAllowance(s, budget, 0) : null;
+  const [big, suffix] = s.budgetGone
+    ? over
+      ? [`−${money(s.total - budget)}`, "over this month"]
+      : [money(0), "left"]
+    : overToday
+      ? [`−${money(-s.safeToday)}`, "over today"]
+      : [money(s.safeToday), null];
   const sub = s.budgetGone
     ? over
-      ? `Over budget by ${money(s.total - budget)}. A fresh ${money(budget)} starts on ${nextStart}.`
-      : `The rest of the budget is spoken for. A fresh ${money(budget)} starts on ${nextStart}.`
-    : s.safeToday < 0
-      ? `${money(-s.safeToday)} over today's share of ${money(s.allowance)}. Tomorrow's share drops to fit.`
+      ? `A fresh ${money(budget)} starts on ${nextStart}.`
+      : `The rest of the budget is held for bills. A fresh ${money(budget)} starts on ${nextStart}.`
+    : overToday
+      ? tomorrowShare !== null
+        ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)} a day, a little lower to make up for it.`
+        : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${money(budget)} starts on ${nextStart}.`
       : s.spentToday > 0
         ? `You've logged ${money(s.spentToday)} today, out of a ${money(s.allowance)} share.`
         : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
@@ -51,13 +64,16 @@ export function SafeToSpend({
   return (
     <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
       <div className="flex items-center gap-2">
-        <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold">Safe to spend today</span>
+        <span className="text-sm font-bold text-white/90">Safe to spend today</span>
         <span className="flex-1" />
         <span className="text-xs text-white/85">
           {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
         </span>
       </div>
-      <div className="animate-pop mt-1.5 text-5xl font-extrabold tracking-tight tabular-nums">{big}</div>
+      <div className="animate-pop mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="font-display text-5xl font-extrabold tracking-tight tabular-nums">{big}</span>
+        {suffix && <span className="text-base font-bold text-white/90">{suffix}</span>}
+      </div>
       <p className="mt-1 text-sm text-white/90">{sub}</p>
       {s.committed > 0 && !s.budgetGone && (
         <p className="mt-0.5 text-xs text-white/80">{money(s.committed)} held back for bills due before {nextStart}.</p>

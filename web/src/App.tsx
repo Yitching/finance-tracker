@@ -806,7 +806,6 @@ function Home() {
       <PotsCard
         pots={pots}
         spentByCategory={homeSpentByCategory}
-        budget={budget}
         onAddToPot={(id, amount) => {
           const pot = pots.find((p) => p.id === id);
           feedback(pot && pot.saved < pot.amount && pot.saved + amount >= pot.amount ? "target" : "log");
@@ -843,7 +842,7 @@ function Home() {
         }
         subtitle={greeting}
         extra={
-          <span className="whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-bg">
+          <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold text-ink-soft ring-1 ring-line">
             {daysLogged > 0 ? (
               <>
                 🔥 {daysLogged}/7<span className="@max-[26rem]:hidden"> days</span>
@@ -860,7 +859,7 @@ function Home() {
         onSettings={() => open("settings")}
       />
 
-      <main className="flex-1 space-y-5 px-4 pb-48">
+      <main className="flex-1 space-y-3 px-4 pb-48">
         {loading ? (
           <div className="h-48 animate-pulse rounded-3xl bg-card" />
         ) : (
@@ -869,26 +868,35 @@ function Home() {
             {pending.length > 0 && <InboxBanner pending={pending} onOpen={() => open("inbox")} />}
             {currentTrip && !arranging && (() => {
               const s = tripStats(currentTrip, currentTripExpenses);
+              const used = currentTrip.budget ? Math.min(1, s.spent / currentTrip.budget) : (s.dayOf ?? 0) / s.days;
               return (
                 <button
                   onClick={() => {
                     setOpenTripId(currentTrip.id);
-                    open("trips");
+                    switchTab("trips");
                   }}
-                  className="animate-fade-up flex w-full items-center gap-3 rounded-3xl bg-card p-4 text-left shadow-sm ring-2 ring-accent/50 transition active:scale-[0.99]"
+                  className="animate-fade-up flex w-full items-center gap-3 rounded-2xl bg-card px-3 py-2.5 text-left transition active:scale-[0.99]"
                 >
-                  <span className="text-3xl">{currentTrip.emoji}</span>
+                  <span className="relative grid size-10 shrink-0 place-items-center">
+                    <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
+                      <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-line)" strokeWidth="4" />
+                      <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-accent)" strokeWidth="4" strokeLinecap="round" strokeDasharray={94.25} strokeDashoffset={94.25 * (1 - used)} />
+                    </svg>
+                    <span className="text-base">{currentTrip.emoji}</span>
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold break-words">
+                    <span className="block text-sm font-bold break-words">
                       {currentTrip.name} · day {s.dayOf} of {s.days}
                     </span>
-                    <span className="block text-sm text-ink-soft tabular-nums">
-                      {money(s.spent)} spent
+                    <span className="block text-xs text-ink-soft tabular-nums">
+                      {moneyWhole(s.spent)}
                       {currentTrip.budget !== null && ` of ${moneyWhole(currentTrip.budget)}`}
-                      {s.perDayLeft !== null && ` · ${money(s.perDayLeft)}/day left`}
+                      {s.perDayLeft !== null && ` · ${moneyWhole(s.perDayLeft)}/day left`}
                     </span>
                   </span>
-                  <span className="shrink-0 text-sm font-bold text-accent">Open ›</span>
+                  <span className="shrink-0 text-lg font-bold text-accent" aria-hidden>
+                    ›
+                  </span>
                 </button>
               );
             })()}
@@ -1008,29 +1016,6 @@ function Home() {
             </div>
           ) : (
           <>
-          {currentTrip && (
-            <button
-              onClick={() => setTripOn((on) => !on)}
-              aria-pressed={tripOn}
-              className={`flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-left text-sm shadow-sm ring-1 transition active:scale-[0.99] ${
-                tripOn ? "bg-accent text-white ring-accent" : "bg-card ring-line"
-              }`}
-            >
-              <span className="text-lg">{currentTrip.emoji}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {tripOn ? (
-                  <>
-                    Logging to <b>{currentTrip.name}</b>
-                  </>
-                ) : (
-                  <>Logging to everyday spending</>
-                )}
-              </span>
-              <span className={`shrink-0 text-xs font-bold ${tripOn ? "text-white/90" : "text-accent"}`}>
-                {tripOn ? "Switch to everyday" : `Switch to ${currentTrip.name}`}
-              </span>
-            </button>
-          )}
           {askQueue[0] && (
             <AskPrice
               key={askQueue[0].item + askQueue.length}
@@ -1048,6 +1033,7 @@ function Home() {
             busy={busy}
             day={day}
             onDayChange={setDay}
+            trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
           />
           </>
           )}

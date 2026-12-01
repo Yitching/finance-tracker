@@ -23,7 +23,7 @@ export function SummaryStrip({ expenses, onOpen }: { expenses: Expense[]; onOpen
     <button
       onClick={onOpen}
       aria-label="Spending breakdown"
-      className="@container flex w-full items-center gap-2 rounded-3xl bg-card p-2 text-left shadow-sm ring-1 ring-line transition active:scale-[0.99] @min-[22rem]:gap-3"
+      className="@container flex w-full items-center gap-2 rounded-3xl bg-card p-2 text-left transition active:scale-[0.99] @min-[22rem]:gap-3"
     >
       <span className="min-w-0 flex-1 rounded-2xl bg-lime-200/70 px-3 py-3 dark:bg-lime-300 on-pastel @min-[22rem]:px-4">
         <span className="block text-xs font-semibold text-ink-soft">Today</span>

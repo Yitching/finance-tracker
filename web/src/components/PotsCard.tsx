@@ -14,28 +14,23 @@ import { categoryBar } from "../lib/categoryStyle";
 export function PotsCard({
   pots,
   spentByCategory,
-  budget,
   onAddToPot,
   onManage,
 }: {
   pots: Pot[];
   spentByCategory: Record<string, number>;
-  budget: number;
   onAddToPot: (id: string, amount: number) => void;
   onManage: () => void;
 }) {
   return (
-    <section className="animate-fade-up rounded-3xl bg-card p-4 shadow-sm ring-1 ring-line">
+    <section className="animate-fade-up rounded-3xl bg-card p-4">
       <div className="flex items-center gap-2">
-        <h2 className="text-base font-extrabold">🫙 Pots</h2>
+        <h2 className="text-xs font-bold tracking-wide text-ink-soft uppercase">Pots</h2>
         <span className="flex-1" />
         <button onClick={onManage} className="text-sm font-bold text-accent active:scale-95">
           Manage
         </button>
       </div>
-      <p className="mt-0.5 text-xs text-ink-soft">
-        Mini-budgets inside your {moneyWhole(budget)}. Spending jars drain as you log; saving jars fill up.
-      </p>
 
       {pots.length === 0 ? (
         <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">No pots yet. Add one in Settings → Pots.</p>

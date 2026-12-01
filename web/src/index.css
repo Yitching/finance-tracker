@@ -22,14 +22,16 @@
   --color-ink-soft: #7a6a5c;
   --color-ink-faint: #b0a294;
   --color-line: #f3e2cf;
-  --color-accent: #0f8a6a;
-  --color-accent-soft: #6fe0bf;
+  /* One action colour: the brand pink. Green (--color-good) is kept for good news only. */
+  --color-accent: #d9336a;
+  --color-accent-soft: #ff9ab6;
   --color-good: #0f8a6a;
   --color-danger: #d1495b;
   --color-pop-1: #ff8a5c;
   --color-pop-2: #ff5c8a;
   --color-pop-3: #ffd166;
   --color-lime: #d9f99d;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Spending calendar heat: one coral hue, light → dark. */
   --color-heat-1: #ffe6d5;
   --color-heat-2: #ffc9a8;
@@ -172,8 +174,8 @@
     --color-ink-soft: #a8a8b3;
     --color-ink-faint: #6c6c78;
     --color-line: #26262d;
-    --color-accent: #34d399;
-    --color-accent-soft: #10a37a;
+    --color-accent: #ff6b95;
+    --color-accent-soft: #d9336a;
     --color-good: #4ade80;
     --color-danger: #fb7185;
     --color-heat-1: #2b1420;
@@ -192,8 +194,8 @@
   --color-ink-soft: #a8a8b3;
   --color-ink-faint: #6c6c78;
   --color-line: #26262d;
-  --color-accent: #34d399;
-  --color-accent-soft: #10a37a;
+  --color-accent: #ff6b95;
+  --color-accent-soft: #d9336a;
   --color-good: #4ade80;
   --color-danger: #fb7185;
   --color-heat-1: #2b1420;

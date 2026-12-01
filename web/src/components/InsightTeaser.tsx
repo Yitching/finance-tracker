@@ -20,7 +20,7 @@ export function InsightTeaser({
     <button
       onClick={onOpen}
       aria-label="Open Insights"
-      className="block w-full rounded-3xl bg-card p-4 text-left shadow-sm ring-1 ring-line transition active:scale-[0.99]"
+      className="block w-full rounded-3xl bg-card p-4 text-left transition active:scale-[0.99]"
     >
       <span className="flex items-center gap-2">
         <span className="text-xs font-bold tracking-wide text-ink-faint uppercase">✨ Insights</span>
