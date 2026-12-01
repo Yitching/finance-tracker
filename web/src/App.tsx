@@ -14,7 +14,6 @@ import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
 import { Settings } from "./components/Settings";
-import { ScreenHeader } from "./components/ScreenHeader";
 import { Insights } from "./components/Insights";
 import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod } from "./lib/period";
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
@@ -35,6 +34,7 @@ import { CardsContext, useCardSettings } from "./lib/cards";
 import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
 import { TripsScreen } from "./components/TripsScreen";
+import { AppTop, type Tab } from "./components/AppTabs";
 import { activeTrip, tripStats, TripsContext, useTrips } from "./lib/trips";
 import { DEFAULT_LAYOUT, moveSection, sectionLabel, toggleSection, useHomeLayout, type HomeLayout, type HomeSectionId } from "./lib/homeLayout";
 
@@ -134,7 +134,7 @@ function Home() {
 
   // Each screen gets a history entry, so Android's back gesture returns home instead of closing the app.
   useEffect(() => {
-    const onPop = () => setView("home");
+    const onPop = (e: PopStateEvent) => setView((e.state as { view?: View } | null)?.view ?? "home");
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -144,6 +144,18 @@ function Home() {
     setView(v);
   }
   const goHome = () => window.history.back();
+
+  const TAB_VIEWS: Tab[] = ["home", "spending", "insights", "trips", "cards"];
+  const isTab = (v: View): v is Tab => (TAB_VIEWS as View[]).includes(v);
+  function switchTab(tab: Tab) {
+    if (tab === "trips") setOpenTripId(null);
+    window.scrollTo({ top: 0 });
+    if (tab === view) return;
+    if (tab === "home") return goHome();
+    if (view === "home") return open(tab);
+    window.history.replaceState({ view: tab }, "");
+    setView(tab);
+  }
 
   function showToast(t: Toast) {
     window.clearTimeout(toastTimer.current);
@@ -571,9 +583,25 @@ function Home() {
       <CadenceContext.Provider value={cadenceById}>
       <TripsContext.Provider value={tripsApi.trips}>
       <div className="mx-auto flex min-h-dvh max-w-lg flex-col">
+        {isTab(view) && (
+          <AppTop
+            title={{ spending: "Spending", insights: "Insights", trips: "Trips", cards: "Cards", home: "Lazy Ledger" }[view]}
+            subtitle={
+              {
+                spending: "Every expense, by period",
+                insights: "Charts, patterns and your bills",
+                trips: "Travel, kept apart from the month",
+                cards: "Which card to use, and what you've earned",
+                home: "",
+              }[view]
+            }
+            active={view}
+            onTab={switchTab}
+            onSettings={() => open("settings")}
+          />
+        )}
         {view === "spending" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <ScreenHeader title="Spending" onBack={goHome} action={<span className="flex gap-2"><button onClick={() => { setOpenTripId(null); open("trips"); }} className="rounded-full bg-card px-3.5 py-2 text-sm font-bold shadow-sm ring-1 ring-line transition active:scale-95">✈️ Trips</button><button onClick={() => open("insights")} className="rounded-full bg-ink px-3.5 py-2 text-sm font-bold text-bg shadow-sm transition active:scale-95">✨ Insights</button></span>} />
             <div className="flex items-center gap-2 rounded-3xl bg-card p-1.5 shadow-sm ring-1 ring-line">
               <button
                 onClick={() => setPeriodKey(previous.key)}
@@ -646,7 +674,7 @@ function Home() {
             )}
           </div>
         ) : view === "insights" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24"><ScreenHeader title="Insights" subtitle="Charts and AI patterns" onBack={goHome} /><Insights expenses={expenses}>
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24"><Insights expenses={expenses}>
               <BillsRadar
                 outlook={outlook}
                 hidden={hiddenBills}
@@ -661,11 +689,11 @@ function Home() {
             </Insights></div>
         ) : view === "trips" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <ScreenHeader
-              title={openTripId ? "Trip" : "Trips"}
-              subtitle={openTripId ? "Kept out of your monthly budget" : "Travel, kept apart from the month"}
-              onBack={() => (openTripId ? setOpenTripId(null) : goHome())}
-            />
+            {openTripId && (
+              <button onClick={() => setOpenTripId(null)} className="self-start text-sm font-bold text-accent">
+                ‹ All trips
+              </button>
+            )}
             <TripsScreen
               trips={tripsApi.trips}
               openTripId={openTripId}
@@ -683,7 +711,6 @@ function Home() {
           </div>
         ) : view === "cards" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <ScreenHeader title="Cards" subtitle="Which card to use, and what you've earned" onBack={goHome} />
             <CardRewards
               settings={cardSettings}
               expenses={homeExpenses}
@@ -808,14 +835,14 @@ function Home() {
       <CadenceContext.Provider value={cadenceById}>
       <TripsContext.Provider value={tripsApi.trips}>
     <div className="mx-auto flex min-h-dvh max-w-lg flex-col">
-      <header className="@container flex items-center justify-between gap-3 px-5 pt-[max(env(safe-area-inset-top),1rem)] pb-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-lg font-extrabold tracking-tight @min-[18rem]:text-xl @min-[28rem]:text-2xl">
+      <AppTop
+        title={
+          <>
             Lazy Ledger<span className="@max-[28rem]:hidden"> 🪙</span>
-          </h1>
-          <p className="truncate text-sm text-ink-soft">{greeting}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+          </>
+        }
+        subtitle={greeting}
+        extra={
           <span className="whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-bg">
             {daysLogged > 0 ? (
               <>
@@ -823,33 +850,15 @@ function Home() {
               </>
             ) : (
               <>
-                ✨<span className="@max-[26rem]:hidden"> Fresh week</span>
+                🌱<span className="@max-[26rem]:hidden"> Fresh week</span>
               </>
             )}
           </span>
-          <button
-            onClick={() => open("insights")}
-            aria-label="Insights"
-            className="grid size-10 place-items-center rounded-full bg-card text-xl shadow-sm ring-1 ring-line transition active:scale-95"
-          >
-            ✨
-          </button>
-          <button
-            onClick={() => open("cards")}
-            aria-label="Cards: which card to use"
-            className="grid size-10 place-items-center rounded-full bg-card text-xl shadow-sm ring-1 ring-line transition active:scale-95"
-          >
-            💳
-          </button>
-          <button
-            onClick={() => open("settings")}
-            aria-label="Settings"
-            className="-mr-2 grid size-10 place-items-center rounded-full bg-card text-xl shadow-sm ring-1 ring-line transition active:scale-95"
-          >
-            ⚙️
-          </button>
-        </div>
-      </header>
+        }
+        active="home"
+        onTab={switchTab}
+        onSettings={() => open("settings")}
+      />
 
       <main className="flex-1 space-y-5 px-4 pb-48">
         {loading ? (
@@ -957,15 +966,6 @@ function Home() {
                     ) : null;
                   })}
                 <div className="flex justify-center gap-4">
-                  <button
-                    onClick={() => {
-                      setOpenTripId(null);
-                      open("trips");
-                    }}
-                    className="text-xs font-medium text-ink-faint underline-offset-4 hover:underline"
-                  >
-                    ✈️ Trips
-                  </button>
                   <button
                     onClick={() => {
                       setArranging(true);
