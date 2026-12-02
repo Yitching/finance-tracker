@@ -16,7 +16,7 @@ import { Inbox, InboxBanner } from "./components/Inbox";
 import { Settings } from "./components/Settings";
 import { Insights } from "./components/Insights";
 import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod, type Period } from "./lib/period";
-import { budgetFor, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
+import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
 import { feedback } from "./lib/feedback";
@@ -203,6 +203,7 @@ function Home() {
 
   // Recovery plans: an over-budget period paid back by lowering the next 1–3 budgets.
   const [recoveryPlans, setRecoveryPlans] = useRecoveryPlans();
+  const [dailyTargets, setDailyTargets] = useDailyTargets();
   const totalIn = (p: Period) => {
     const from = p.from.getTime();
     const to = p.to.getTime();
@@ -850,6 +851,15 @@ function Home() {
         budget={homeBudget.budget}
         committed={committed}
         recovery={recovery}
+        target={{
+          value: dailyTargets[homePeriod.key] ?? null,
+          onChange: (t) => {
+            // Only this period's target matters; older ones are dropped as you save.
+            const next = t ? { [homePeriod.key]: t } : {};
+            if (t) feedback("keep");
+            setDailyTargets(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your target" }));
+          },
+        }}
         statementOut={
           statementDay ? (
             <StatementOut tone="pop" current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />

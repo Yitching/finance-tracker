@@ -112,3 +112,80 @@ export function useRecoveryPlans() {
 
   return [plans, save] as const;
 }
+
+/** What you aim to spend each day for the rest of an over-budget period. */
+export type DailyTarget = { weekday: number; weekend: number };
+
+const isWeekend = (d: Date) => d.getDay() === 0 || d.getDay() === 6;
+
+/** Today's target, and the sum of the targets from today until `periodEnd` (exclusive). */
+export function targetOutlook(t: DailyTarget, periodEnd: Date, now = new Date()) {
+  const today = t[isWeekend(now) ? "weekend" : "weekday"];
+  let rest = 0;
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  for (; d < periodEnd; d.setDate(d.getDate() + 1)) rest += t[isWeekend(d) ? "weekend" : "weekday"];
+  return { today, weekend: isWeekend(now), rest };
+}
+
+const isTarget = (v: unknown): v is DailyTarget => {
+  const t = v as Record<string, unknown> | null;
+  const ok = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 100_000;
+  return !!t && typeof t === "object" && ok(t.weekday) && ok(t.weekend);
+};
+
+const TARGETS_KEY = "lazy-ledger.daily-targets";
+
+function cleanTargets(v: unknown): Record<PeriodKey, DailyTarget> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+  return Object.fromEntries(Object.entries(v).filter(([k, t]) => /^\d{4}-\d{2}$/.test(k) && isTarget(t))) as Record<PeriodKey, DailyTarget>;
+}
+
+/** Daily targets per period, synced via user_settings. */
+export function useDailyTargets() {
+  const [targets, setTargets] = useState<Record<PeriodKey, DailyTarget>>(() => {
+    try {
+      return cleanTargets(JSON.parse(localStorage.getItem(TARGETS_KEY) ?? "{}"));
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    let alive = true;
+    void supabase
+      .from("user_settings")
+      .select("daily_targets")
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive || error || !data?.daily_targets) return;
+        const next = cleanTargets(data.daily_targets);
+        setTargets(next);
+        try {
+          localStorage.setItem(TARGETS_KEY, JSON.stringify(next));
+        } catch {
+          // Private mode: the database copy still works.
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = useCallback(async (next: Record<PeriodKey, DailyTarget>) => {
+    setTargets(next);
+    try {
+      localStorage.setItem(TARGETS_KEY, JSON.stringify(next));
+    } catch {
+      // Private mode: the database copy still works.
+    }
+    const { data: session } = await supabase.auth.getSession();
+    const userId = session.session?.user.id;
+    if (!userId) return;
+    const { error } = await supabase
+      .from("user_settings")
+      .upsert({ user_id: userId, daily_targets: next, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  }, []);
+
+  return [targets, save] as const;
+}
