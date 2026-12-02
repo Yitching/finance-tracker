@@ -15,7 +15,8 @@ import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
 import { Settings } from "./components/Settings";
 import { Insights } from "./components/Insights";
-import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod } from "./lib/period";
+import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod, type Period } from "./lib/period";
+import { budgetFor, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
 import { feedback } from "./lib/feedback";
@@ -199,6 +200,59 @@ function Home() {
   // Home's hero: the period you're in now, from the fast 62-day query.
   const homePeriod = useMemo(() => periodContaining(statementDay, periodEnds), [statementDay, periodEnds]);
   const homeNext = useMemo(() => shiftPeriod(homePeriod.key, 1, statementDay, periodEnds), [homePeriod, statementDay, periodEnds]);
+
+  // Recovery plans: an over-budget period paid back by lowering the next 1–3 budgets.
+  const [recoveryPlans, setRecoveryPlans] = useRecoveryPlans();
+  const totalIn = (p: Period) => {
+    const from = p.from.getTime();
+    const to = p.to.getTime();
+    return expenses.reduce((sum, e) => {
+      const t = new Date(e.spent_at).getTime();
+      return t >= from && t < to ? sum + e.amount : sum;
+    }, 0);
+  };
+  /** How far over a plan's period went (or is going, while it's still running). */
+  const overspendOf = (plan: RecoveryPlan): number => {
+    const p = periodFor(plan.period, statementDay, periodEnds);
+    // Only earlier plans can lower that period's budget, so this can't loop back to `plan`.
+    const { budget: b } = budgetFor(plan.period, budget, recoveryPlans, overspendOf);
+    return Math.max(0, Math.round((totalIn(p) - b) * 100) / 100);
+  };
+  const homeBudget = budgetFor(homePeriod.key, budget, recoveryPlans, overspendOf);
+  const homePlan = recoveryPlans.find((p) => p.period === homePeriod.key) ?? null;
+  const homeOverspend = Math.max(0, totalIn(homePeriod) - homeBudget.budget);
+  // Next period's budget without this period's own plan, to preview each choice.
+  const nextBase = budgetFor(homeNext.key, budget, recoveryPlans.filter((p) => p.period !== homePeriod.key), overspendOf).budget;
+  const recovery = {
+    off: homeBudget.off,
+    plan: homePlan ? { months: homePlan.months, perMonth: homeOverspend / homePlan.months } : null,
+    options: ([1, 2, 3] as const).map((months) => ({
+      months,
+      perMonth: homeOverspend / months,
+      budgetAfter: Math.max(0, nextBase - homeOverspend / months),
+    })),
+    nextLabel: periodTitle(homeNext, statementDay),
+    onStart: (months: 1 | 2 | 3) => {
+      const next = [...recoveryPlans.filter((p) => p.period !== homePeriod.key), { period: homePeriod.key, months, amount: null, created_at: new Date().toISOString() }];
+      feedback("fresh");
+      setRecoveryPlans(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your plan" }));
+    },
+    onCancel: () => {
+      setRecoveryPlans(recoveryPlans.filter((p) => p.period !== homePeriod.key)).catch(() => {});
+    },
+  };
+
+  // Once a plan's period has ended, fix its final overspend (or drop it if it ended under budget).
+  useEffect(() => {
+    if (loading) return;
+    const ended = recoveryPlans.filter((p) => p.amount === null && p.period < homePeriod.key);
+    if (!ended.length) return;
+    const next = recoveryPlans
+      .map((p) => (ended.includes(p) ? { ...p, amount: overspendOf(p) } : p))
+      .filter((p) => p.amount === null || p.amount > 0);
+    void setRecoveryPlans(next).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute when plans, periods or the ledger change
+  }, [loading, recoveryPlans, homePeriod, expenses]);
 
   // "Statement's out": end the current period today; the next one starts now.
   async function endPeriodEarly() {
@@ -650,7 +704,7 @@ function Home() {
                   total={periodTotal}
                   period={period}
                   statementDay={statementDay}
-                  budget={budget}
+                  budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
                 />
                 <SpendingCalendar
                   key={period.key}
@@ -661,7 +715,7 @@ function Home() {
                   onDelete={handleDelete}
                   onUpdate={update}
                 />
-                <PaceChart expenses={periodExpenses} period={period} budget={budget} />
+                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget} />
                 <PeriodSummary
                   period={period}
                   previous={previous}
@@ -793,8 +847,9 @@ function Home() {
         expenses={expenses}
         period={homePeriod}
         statementDay={statementDay}
-        budget={budget}
+        budget={homeBudget.budget}
         committed={committed}
+        recovery={recovery}
         statementOut={
           statementDay ? (
             <StatementOut tone="pop" current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
