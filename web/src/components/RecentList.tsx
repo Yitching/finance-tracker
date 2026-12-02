@@ -49,7 +49,7 @@ export function RecentList({ expenses, onDelete, onUpdate, limit }: Props) {
             <span>{label}</span>
             <span className="normal-case tabular-nums">{money(rows.reduce((s, r) => s + r.amount, 0))}</span>
           </div>
-          <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-card shadow-sm ring-1 ring-line">
+          <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-card">
             {rows.map((e) =>
               openId === e.id ? (
                 <EditRow

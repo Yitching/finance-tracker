@@ -15,7 +15,8 @@ import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
 import { Settings } from "./components/Settings";
 import { Insights } from "./components/Insights";
-import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod } from "./lib/period";
+import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod, type Period } from "./lib/period";
+import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
 import { feedback } from "./lib/feedback";
@@ -199,6 +200,60 @@ function Home() {
   // Home's hero: the period you're in now, from the fast 62-day query.
   const homePeriod = useMemo(() => periodContaining(statementDay, periodEnds), [statementDay, periodEnds]);
   const homeNext = useMemo(() => shiftPeriod(homePeriod.key, 1, statementDay, periodEnds), [homePeriod, statementDay, periodEnds]);
+
+  // Recovery plans: an over-budget period paid back by lowering the next 1–3 budgets.
+  const [recoveryPlans, setRecoveryPlans] = useRecoveryPlans();
+  const [dailyTargets, setDailyTargets] = useDailyTargets();
+  const totalIn = (p: Period) => {
+    const from = p.from.getTime();
+    const to = p.to.getTime();
+    return expenses.reduce((sum, e) => {
+      const t = new Date(e.spent_at).getTime();
+      return t >= from && t < to ? sum + e.amount : sum;
+    }, 0);
+  };
+  /** How far over a plan's period went (or is going, while it's still running). */
+  const overspendOf = (plan: RecoveryPlan): number => {
+    const p = periodFor(plan.period, statementDay, periodEnds);
+    // Only earlier plans can lower that period's budget, so this can't loop back to `plan`.
+    const { budget: b } = budgetFor(plan.period, budget, recoveryPlans, overspendOf);
+    return Math.max(0, Math.round((totalIn(p) - b) * 100) / 100);
+  };
+  const homeBudget = budgetFor(homePeriod.key, budget, recoveryPlans, overspendOf);
+  const homePlan = recoveryPlans.find((p) => p.period === homePeriod.key) ?? null;
+  const homeOverspend = Math.max(0, totalIn(homePeriod) - homeBudget.budget);
+  // Next period's budget without this period's own plan, to preview each choice.
+  const nextBase = budgetFor(homeNext.key, budget, recoveryPlans.filter((p) => p.period !== homePeriod.key), overspendOf).budget;
+  const recovery = {
+    off: homeBudget.off,
+    plan: homePlan ? { months: homePlan.months, perMonth: homeOverspend / homePlan.months } : null,
+    options: ([1, 2, 3] as const).map((months) => ({
+      months,
+      perMonth: homeOverspend / months,
+      budgetAfter: Math.max(0, nextBase - homeOverspend / months),
+    })),
+    nextLabel: periodTitle(homeNext, statementDay),
+    onStart: (months: 1 | 2 | 3) => {
+      const next = [...recoveryPlans.filter((p) => p.period !== homePeriod.key), { period: homePeriod.key, months, amount: null, created_at: new Date().toISOString() }];
+      feedback("fresh");
+      setRecoveryPlans(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your plan" }));
+    },
+    onCancel: () => {
+      setRecoveryPlans(recoveryPlans.filter((p) => p.period !== homePeriod.key)).catch(() => {});
+    },
+  };
+
+  // Once a plan's period has ended, fix its final overspend (or drop it if it ended under budget).
+  useEffect(() => {
+    if (loading) return;
+    const ended = recoveryPlans.filter((p) => p.amount === null && p.period < homePeriod.key);
+    if (!ended.length) return;
+    const next = recoveryPlans
+      .map((p) => (ended.includes(p) ? { ...p, amount: overspendOf(p) } : p))
+      .filter((p) => p.amount === null || p.amount > 0);
+    void setRecoveryPlans(next).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute when plans, periods or the ledger change
+  }, [loading, recoveryPlans, homePeriod, expenses]);
 
   // "Statement's out": end the current period today; the next one starts now.
   async function endPeriodEarly() {
@@ -650,7 +705,7 @@ function Home() {
                   total={periodTotal}
                   period={period}
                   statementDay={statementDay}
-                  budget={budget}
+                  budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
                 />
                 <SpendingCalendar
                   key={period.key}
@@ -661,7 +716,7 @@ function Home() {
                   onDelete={handleDelete}
                   onUpdate={update}
                 />
-                <PaceChart expenses={periodExpenses} period={period} budget={budget} />
+                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget} />
                 <PeriodSummary
                   period={period}
                   previous={previous}
@@ -793,8 +848,18 @@ function Home() {
         expenses={expenses}
         period={homePeriod}
         statementDay={statementDay}
-        budget={budget}
+        budget={homeBudget.budget}
         committed={committed}
+        recovery={recovery}
+        target={{
+          value: dailyTargets[homePeriod.key] ?? null,
+          onChange: (t) => {
+            // Only this period's target matters; older ones are dropped as you save.
+            const next = t ? { [homePeriod.key]: t } : {};
+            if (t) feedback("keep");
+            setDailyTargets(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your target" }));
+          },
+        }}
         statementOut={
           statementDay ? (
             <StatementOut tone="pop" current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
@@ -806,7 +871,6 @@ function Home() {
       <PotsCard
         pots={pots}
         spentByCategory={homeSpentByCategory}
-        budget={budget}
         onAddToPot={(id, amount) => {
           const pot = pots.find((p) => p.id === id);
           feedback(pot && pot.saved < pot.amount && pot.saved + amount >= pot.amount ? "target" : "log");
@@ -843,7 +907,7 @@ function Home() {
         }
         subtitle={greeting}
         extra={
-          <span className="whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-bg">
+          <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold text-ink-soft ring-1 ring-line">
             {daysLogged > 0 ? (
               <>
                 🔥 {daysLogged}/7<span className="@max-[26rem]:hidden"> days</span>
@@ -860,7 +924,7 @@ function Home() {
         onSettings={() => open("settings")}
       />
 
-      <main className="flex-1 space-y-5 px-4 pb-48">
+      <main className="flex-1 space-y-3 px-4 pb-48">
         {loading ? (
           <div className="h-48 animate-pulse rounded-3xl bg-card" />
         ) : (
@@ -869,26 +933,35 @@ function Home() {
             {pending.length > 0 && <InboxBanner pending={pending} onOpen={() => open("inbox")} />}
             {currentTrip && !arranging && (() => {
               const s = tripStats(currentTrip, currentTripExpenses);
+              const used = currentTrip.budget ? Math.min(1, s.spent / currentTrip.budget) : (s.dayOf ?? 0) / s.days;
               return (
                 <button
                   onClick={() => {
                     setOpenTripId(currentTrip.id);
-                    open("trips");
+                    switchTab("trips");
                   }}
-                  className="animate-fade-up flex w-full items-center gap-3 rounded-3xl bg-card p-4 text-left shadow-sm ring-2 ring-accent/50 transition active:scale-[0.99]"
+                  className="animate-fade-up flex w-full items-center gap-3 rounded-2xl bg-card px-3 py-2.5 text-left transition active:scale-[0.99]"
                 >
-                  <span className="text-3xl">{currentTrip.emoji}</span>
+                  <span className="relative grid size-10 shrink-0 place-items-center">
+                    <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden>
+                      <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-line)" strokeWidth="4" />
+                      <circle cx="18" cy="18" r="15" fill="none" stroke="var(--color-accent)" strokeWidth="4" strokeLinecap="round" strokeDasharray={94.25} strokeDashoffset={94.25 * (1 - used)} />
+                    </svg>
+                    <span className="text-base">{currentTrip.emoji}</span>
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold break-words">
+                    <span className="block text-sm font-bold break-words">
                       {currentTrip.name} · day {s.dayOf} of {s.days}
                     </span>
-                    <span className="block text-sm text-ink-soft tabular-nums">
-                      {money(s.spent)} spent
+                    <span className="block text-xs text-ink-soft tabular-nums">
+                      {moneyWhole(s.spent)}
                       {currentTrip.budget !== null && ` of ${moneyWhole(currentTrip.budget)}`}
-                      {s.perDayLeft !== null && ` · ${money(s.perDayLeft)}/day left`}
+                      {s.perDayLeft !== null && ` · ${moneyWhole(s.perDayLeft)}/day left`}
                     </span>
                   </span>
-                  <span className="shrink-0 text-sm font-bold text-accent">Open ›</span>
+                  <span className="shrink-0 text-lg font-bold text-accent" aria-hidden>
+                    ›
+                  </span>
                 </button>
               );
             })()}
@@ -1008,29 +1081,6 @@ function Home() {
             </div>
           ) : (
           <>
-          {currentTrip && (
-            <button
-              onClick={() => setTripOn((on) => !on)}
-              aria-pressed={tripOn}
-              className={`flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-left text-sm shadow-sm ring-1 transition active:scale-[0.99] ${
-                tripOn ? "bg-accent text-white ring-accent" : "bg-card ring-line"
-              }`}
-            >
-              <span className="text-lg">{currentTrip.emoji}</span>
-              <span className="min-w-0 flex-1 truncate">
-                {tripOn ? (
-                  <>
-                    Logging to <b>{currentTrip.name}</b>
-                  </>
-                ) : (
-                  <>Logging to everyday spending</>
-                )}
-              </span>
-              <span className={`shrink-0 text-xs font-bold ${tripOn ? "text-white/90" : "text-accent"}`}>
-                {tripOn ? "Switch to everyday" : `Switch to ${currentTrip.name}`}
-              </span>
-            </button>
-          )}
           {askQueue[0] && (
             <AskPrice
               key={askQueue[0].item + askQueue.length}
@@ -1048,6 +1098,7 @@ function Home() {
             busy={busy}
             day={day}
             onDayChange={setDay}
+            trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
           />
           </>
           )}

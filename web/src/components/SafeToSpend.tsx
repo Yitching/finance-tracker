@@ -3,6 +3,7 @@ import { money, moneyWhole } from "../lib/money";
 import { periodTitle, type Period } from "../lib/period";
 import { safeToSpend, tomorrowAllowance } from "../lib/safeToSpend";
 import type { Expense } from "../lib/types";
+import { targetOutlook, type DailyTarget } from "../lib/recovery";
 
 /**
  * Home hero: one number, what you can still spend today and stay on budget.
@@ -17,6 +18,8 @@ export function SafeToSpend({
   budget,
   committed = 0,
   statementOut,
+  recovery,
+  target,
 }: {
   expenses: Expense[];
   period: Period;
@@ -25,10 +28,27 @@ export function SafeToSpend({
   committed?: number;
   /** "Statement's out" control, shown in the last week of a billing cycle. */
   statementOut?: ReactNode;
+  /** Recovery plans: paying an over-budget month back over the next 1–3 months. */
+  recovery?: {
+    /** Taken off this period's budget by an earlier month's plan. */
+    off: number;
+    /** This period's own plan, if you've made one. */
+    plan: { months: number; perMonth: number } | null;
+    /** Choices for a new plan, e.g. 3 months: $58 off each, budget $1,142. */
+    options: { months: 1 | 2 | 3; perMonth: number; budgetAfter: number }[];
+    /** When the next budget starts, e.g. "January". */
+    nextLabel: string;
+    onStart: (months: 1 | 2 | 3) => void;
+    onCancel: () => void;
+  };
+  /** Daily targets for the rest of an over-budget month (weekdays / weekends). */
+  target?: { value: DailyTarget | null; onChange: (t: DailyTarget | null) => void };
 }) {
   const s = useMemo(() => safeToSpend(expenses, period, budget, committed), [expenses, period, budget, committed]);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [extra, setExtra] = useState(0);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [targetDraft, setTargetDraft] = useState<{ weekday: string; weekend: string } | null>(null);
   if (!s) return null;
 
   const nextStart = period.to.toLocaleDateString("en-SG", { day: "numeric", month: "short" });
@@ -37,30 +57,207 @@ export function SafeToSpend({
   const tomorrow = tomorrowAllowance(s, budget, extra);
   const sliderMax = Math.max(50, Math.ceil((s.allowance * 3) / 10) * 10);
 
-  const big = s.budgetGone ? money(0) : money(Math.max(0, s.safeToday));
-  const sub = s.budgetGone
-    ? over
-      ? `Over budget by ${money(s.total - budget)}. A fresh ${money(budget)} starts on ${nextStart}.`
-      : `The rest of the budget is spoken for. A fresh ${money(budget)} starts on ${nextStart}.`
-    : s.safeToday < 0
-      ? `${money(-s.safeToday)} over today's share of ${money(s.allowance)}. Tomorrow's share drops to fit.`
-      : s.spentToday > 0
-        ? `You've logged ${money(s.spentToday)} today, out of a ${money(s.allowance)} share.`
-        : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
+  // The big number always answers "how much can I spend today?". Over today's share, it's a
+  // signed amount ("−$6.29 over today") so it can't be mistaken for money left, and tomorrow's
+  // (smaller) share is a line underneath rather than the headline.
+  // Over for the whole month beats over for today: once the month's budget is gone, today's
+  // share doesn't mean anything any more.
+  const overToday = !over && !s.budgetGone && s.safeToday < 0;
+  const tomorrowShare = overToday ? tomorrowAllowance(s, budget, 0) : null;
+  const [big, suffix] = over
+    ? [`−${money(s.total - budget)}`, "over this month"]
+    : s.budgetGone
+      ? [money(0), "left"]
+      : overToday
+        ? [`−${money(-s.safeToday)}`, "over today"]
+        : [money(s.safeToday), null];
+  const sub = over
+    ? `Your next budget starts on ${nextStart}. Until then, every dollar adds to the overspend.`
+    : s.budgetGone
+      ? `The rest of the budget is held for bills. A fresh ${money(budget)} starts on ${nextStart}.`
+      : overToday
+        ? tomorrowShare !== null
+          ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)} a day, a little lower to make up for it.`
+          : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${money(budget)} starts on ${nextStart}.`
+        : s.spentToday > 0
+          ? `You've logged ${money(s.spentToday)} today, out of a ${money(s.allowance)} share.`
+          : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
+
+  // Over for the month, with a daily target: the headline becomes today's target, since
+  // "how much is left this month" no longer helps. The overspend moves to the line below.
+  /** "$20" for whole amounts, "$12.50" otherwise. */
+  const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
+  const goal = over && target?.value ? targetOutlook(target.value, period.to) : null;
+  let label = "Safe to spend today";
+  let headline: [string, string | null] = [big, suffix];
+  let line = sub;
+  if (goal && target?.value) {
+    const left = goal.today - s.spentToday;
+    label = `Today's target · ${goal.weekend ? "weekend" : "weekday"}`;
+    headline = left >= 0 ? [money(left), "left today"] : [`−${money(-left)}`, "over today's target"];
+    const endsOver = s.total - budget + Math.max(0, goal.rest - s.spentToday);
+    line = `${amt(target.value.weekday)} on weekdays, ${amt(target.value.weekend)} on weekends until ${nextStart}. You're ${money(s.total - budget)} over this month; sticking to it ends the month about ${moneyWhole(endsOver)} over.`;
+  }
+  const saveTarget = () => {
+    if (!targetDraft || !target) return;
+    const wd = Number(targetDraft.weekday);
+    const we = Number(targetDraft.weekend);
+    if (!Number.isFinite(wd) || wd < 0 || !Number.isFinite(we) || we < 0 || targetDraft.weekday === "" || targetDraft.weekend === "") return;
+    target.onChange({ weekday: Math.round(wd * 100) / 100, weekend: Math.round(we * 100) / 100 });
+    setTargetDraft(null);
+  };
 
   return (
     <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
       <div className="flex items-center gap-2">
-        <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold">Safe to spend today</span>
+        <span className="text-sm font-bold text-white/90">{label}</span>
         <span className="flex-1" />
         <span className="text-xs text-white/85">
           {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
         </span>
       </div>
-      <div className="animate-pop mt-1.5 text-5xl font-extrabold tracking-tight tabular-nums">{big}</div>
-      <p className="mt-1 text-sm text-white/90">{sub}</p>
+      <div className="animate-pop mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="font-display text-5xl font-extrabold tracking-tight tabular-nums">{headline[0]}</span>
+        {headline[1] && <span className="text-base font-bold text-white/90">{headline[1]}</span>}
+      </div>
+      <p className="mt-1 text-sm text-white/90">{line}</p>
+
+      {/* Over for the month: set what you'll spend each day until it ends (weekdays / weekends). */}
+      {target && over && (
+        <div className="mt-3 rounded-2xl bg-white/20 p-3 text-sm">
+          {targetDraft ? (
+            <div className="animate-fade-up space-y-2">
+              <p>
+                <b>Daily target</b> until {nextStart}:
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {(["weekday", "weekend"] as const).map((k) => (
+                  <label key={k} className="text-xs font-bold">
+                    {k === "weekday" ? "Weekdays" : "Weekends (Sat, Sun)"}
+                    <span className="mt-1 flex items-center rounded-xl bg-white px-3 py-2 text-base text-pink-700">
+                      $
+                      <input
+                        value={targetDraft[k]}
+                        onChange={(e) => setTargetDraft({ ...targetDraft, [k]: e.target.value })}
+                        inputMode="decimal"
+                        placeholder={k === "weekday" ? "20" : "40"}
+                        aria-label={k === "weekday" ? "Weekday target" : "Weekend target"}
+                        className="w-full bg-transparent pl-1 font-bold tabular-nums outline-none placeholder:text-pink-300"
+                      />
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex items-center gap-3">
+                {target.value && (
+                  <button
+                    onClick={() => {
+                      target.onChange(null);
+                      setTargetDraft(null);
+                    }}
+                    className="text-xs font-bold underline underline-offset-4"
+                  >
+                    Remove target
+                  </button>
+                )}
+                <span className="flex-1" />
+                <button onClick={() => setTargetDraft(null)} className="text-xs font-bold text-white/90">
+                  Cancel
+                </button>
+                <button
+                  onClick={saveTarget}
+                  className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+                >
+                  Save target
+                </button>
+              </div>
+            </div>
+          ) : target.value ? (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1">
+                Aiming for <b>{amt(target.value.weekday)}</b> a weekday and <b>{amt(target.value.weekend)}</b> a weekend
+                day.
+              </p>
+              <button
+                onClick={() => setTargetDraft({ weekday: String(target.value!.weekday), weekend: String(target.value!.weekend) })}
+                className="shrink-0 text-xs font-bold underline underline-offset-4"
+              >
+                Edit
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1">Still need to eat. Set what you'll spend each day until {nextStart}?</p>
+              <button
+                onClick={() => setTargetDraft({ weekday: "", weekend: "" })}
+                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+              >
+                Set a daily target
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {s.committed > 0 && !s.budgetGone && (
         <p className="mt-0.5 text-xs text-white/80">{money(s.committed)} held back for bills due before {nextStart}.</p>
+      )}
+      {recovery && recovery.off > 0 && (
+        <p className="mt-0.5 text-xs text-white/80">
+          This month's budget is {moneyWhole(budget)}: {money(recovery.off)} off to pay back an earlier month.
+        </p>
+      )}
+
+      {/* Over for the whole month: pay it back over the next 1–3 months instead of just showing red. */}
+      {recovery && over && (
+        <div className="mt-3 rounded-2xl bg-white/20 p-3 text-sm">
+          {recovery.plan ? (
+            <div className="flex items-start gap-3">
+              <p className="min-w-0 flex-1">
+                <b>Recovery plan on.</b> {money(recovery.plan.perMonth)} off each of the next{" "}
+                {recovery.plan.months === 1 ? "month" : `${recovery.plan.months} months`}, starting {recovery.nextLabel}. It
+                keeps counting until {nextStart}.
+              </p>
+              <button onClick={recovery.onCancel} className="shrink-0 text-xs font-bold underline underline-offset-4">
+                Change
+              </button>
+            </div>
+          ) : planOpen ? (
+            <div className="animate-fade-up space-y-2">
+              <p>
+                <b>Pay {money(s.total - budget)} back</b> by lowering your next budgets a little:
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {recovery.options.map((o) => (
+                  <button
+                    key={o.months}
+                    onClick={() => {
+                      recovery.onStart(o.months);
+                      setPlanOpen(false);
+                    }}
+                    className="rounded-xl bg-white px-2 py-2 text-center text-pink-700 transition active:scale-95"
+                  >
+                    <span className="block text-xs font-bold">
+                      {o.months} month{o.months === 1 ? "" : "s"}
+                    </span>
+                    <span className="block font-display text-lg font-extrabold tabular-nums">−{moneyWhole(o.perMonth)}</span>
+                    <span className="block text-[11px] text-pink-900/70 tabular-nums">budget {moneyWhole(o.budgetAfter)}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-white/85">Starts {recovery.nextLabel}. Anything else you spend before {nextStart} is added to it.</p>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1">Spread the overspend over the next few months?</p>
+              <button
+                onClick={() => setPlanOpen(true)}
+                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+              >
+                Make a recovery plan
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       <div className="mt-3">
@@ -80,7 +277,7 @@ export function SafeToSpend({
         </div>
       </div>
 
-      {!s.budgetGone && tomorrow !== null && (
+      {!over && !s.budgetGone && tomorrow !== null && (
         <div className="mt-3">
           <button
             onClick={() => setWhatIfOpen((o) => !o)}
