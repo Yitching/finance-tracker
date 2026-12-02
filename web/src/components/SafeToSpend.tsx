@@ -85,6 +85,8 @@ export function SafeToSpend({
 
   // Over for the month, with a daily target: the headline becomes today's target, since
   // "how much is left this month" no longer helps. The overspend moves to the line below.
+  /** "$20" for whole amounts, "$12.50" otherwise. */
+  const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
   const goal = over && target?.value ? targetOutlook(target.value, period.to) : null;
   let label = "Safe to spend today";
   let headline: [string, string | null] = [big, suffix];
@@ -96,8 +98,6 @@ export function SafeToSpend({
     const endsOver = s.total - budget + Math.max(0, goal.rest - s.spentToday);
     line = `${amt(target.value.weekday)} on weekdays, ${amt(target.value.weekend)} on weekends until ${nextStart}. You're ${money(s.total - budget)} over this month; sticking to it ends the month about ${moneyWhole(endsOver)} over.`;
   }
-  /** "$20" for whole amounts, "$12.50" otherwise. */
-  const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
   const saveTarget = () => {
     if (!targetDraft || !target) return;
     const wd = Number(targetDraft.weekday);
