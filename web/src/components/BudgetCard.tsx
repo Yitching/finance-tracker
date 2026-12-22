@@ -1,118 +1,97 @@
-import { useMemo } from "react";
-import { money } from "../lib/money";
+import type { ReactNode } from "react";
+import { money, moneyWhole } from "../lib/money";
 import { daysLeft, periodRange, periodTitle, type Period } from "../lib/period";
 
+const DAY = 86_400_000;
+
 /**
- * Budget ring for a spending period (the Spending screen): total spent vs the monthly cap
- * (all categories, SGD), with what's left or over, and the daily pace.
- * Playful Pop: the ring lives on a coral → pink gradient hero card.
- * The cap is the statement period when a statement day is set, otherwise the
- * calendar month — same period the Spending screen already shows.
+ * The top of Spending: which period you're looking at (with arrows to move), what it came
+ * to, and how that sits against the budget. Home has the big number; this stays compact.
  */
 export function BudgetCard({
   total,
   period,
   statementDay,
   budget,
+  loading,
+  onPrevious,
+  onNext,
+  children,
 }: {
   total: number;
   period: Period;
   statementDay: number | null;
   budget: number;
+  loading: boolean;
+  onPrevious: () => void;
+  /** Null on the current period: there's nothing after it yet. */
+  onNext: (() => void) | null;
+  /** Anything that belongs with the period, e.g. "back to this month". */
+  children?: ReactNode;
 }) {
-  const stats = useMemo(() => {
-    const left = daysLeft(period);
-    const remaining = budget - total;
-    const pct = budget > 0 ? total / budget : 0;
-    const now = Date.now();
-    const elapsedDays = Math.max(
-      1,
-      Math.ceil((Math.min(now, period.to.getTime()) - period.from.getTime()) / 86_400_000),
-    );
-    const nextStart = period.to.toLocaleDateString("en-SG", { day: "numeric", month: "short" });
-    return {
-      left,
-      remaining,
-      pct,
-      over: total > budget,
-      dailyLeft: left !== null && left > 0 && remaining > 0 ? remaining / left : 0,
-      dailySoFar: total / elapsedDays,
-      status: total > budget
-        ? `Over by ${money(-remaining)} 😅 — fresh ${money(budget)} on ${nextStart}`
-        : pct >= 0.9
-          ? "Almost at the cap — easy does it!"
-          : pct >= 0.5
-            ? "Halfway through the month 💪"
-            : "On track 🎉",
-    };
-  }, [total, period, budget]);
+  const left = daysLeft(period);
+  const remaining = budget - total;
+  const over = remaining < 0;
+  const used = budget > 0 ? total / budget : 0;
+  const days = Math.max(1, Math.round((period.to.getTime() - period.from.getTime()) / DAY));
+  const elapsed = Math.min(days, Math.max(1, Math.ceil((Date.now() - period.from.getTime()) / DAY)));
+  // While it's running, "on track" means spending no faster than the days are passing.
+  const ahead = left !== null && used > elapsed / days;
+  const status = over
+    ? { text: "Over budget", tone: "text-danger" }
+    : left === null
+      ? { text: "Within budget", tone: "text-good" }
+      : ahead
+        ? { text: "Faster than planned", tone: "text-amber-700 dark:text-amber-400" }
+        : { text: "On track", tone: "text-good" };
 
-  const R = 52;
-  const C = 2 * Math.PI * R;
-  const shown = Math.min(stats.pct, 1);
-
-  const ring = (size: number, stroke: number) => (
-    <svg width={size} height={size} viewBox="0 0 120 120" className="-rotate-90" aria-hidden>
-      <circle cx="60" cy="60" r={R} fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth={stroke} />
-      <circle
-        cx="60"
-        cy="60"
-        r={R}
-        fill="none"
-        stroke="#ffffff"
-        strokeWidth={stroke}
-        strokeLinecap="round"
-        strokeDasharray={C}
-        strokeDashoffset={C * (1 - shown)}
-        style={{ transition: "stroke-dashoffset 0.8s cubic-bezier(0.22, 1, 0.36, 1)" }}
-      />
-    </svg>
-  );
+  const arrow = "grid size-11 shrink-0 place-items-center rounded-full text-2xl leading-none ring-1 ring-line transition active:scale-95 disabled:opacity-30";
 
   return (
-    <section className="@container bg-pop-gradient animate-fade-up rounded-3xl p-5 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
-      {/* Side by side when there's room; ring on top on small screens or with large text. */}
-      <div className="flex flex-col items-center gap-4 text-center @min-[21rem]:flex-row @min-[21rem]:gap-5 @min-[21rem]:text-left">
-        <div className="relative shrink-0 animate-pop">
-          {ring(128, 11)}
-          <div className="absolute inset-0 grid place-items-center">
-            <div className="text-center">
-              <div className="text-2xl font-extrabold tabular-nums">{Math.round(stats.pct * 100)}%</div>
-              <div className="text-[11px] font-medium text-white/80">used</div>
-            </div>
-          </div>
+    <section className="animate-fade-up rounded-3xl bg-card p-4">
+      <div className="flex items-center gap-2">
+        <button onClick={onPrevious} aria-label="Previous period" className={arrow}>
+          ‹
+        </button>
+        <div className="min-w-0 flex-1 text-center">
+          <h2 className="font-bold">{periodTitle(period, statementDay)}</h2>
+          <p className="text-xs text-ink-soft">{periodRange(period)}</p>
         </div>
-        <div className="w-full min-w-0 flex-1">
-          <div className="text-sm text-white/85">
-            {periodTitle(period, statementDay)} · {periodRange(period)}
-          </div>
-          <div className="mt-0.5 truncate text-3xl font-extrabold tracking-tight tabular-nums">{money(total)}</div>
-          <div className="text-sm font-semibold text-white/80 tabular-nums">of {money(budget)}</div>
-          <div className="mt-1.5 inline-block rounded-full bg-white px-3 py-1 text-xs font-bold text-pink-600">
-            {stats.over ? `${money(-stats.remaining)} over budget` : `${money(stats.remaining)} left`}
-          </div>
-          <p className="mt-2 text-sm text-white/90">{stats.status}</p>
-        </div>
+        <button onClick={() => onNext?.()} disabled={!onNext} aria-label="Next period" className={arrow}>
+          ›
+        </button>
       </div>
-      <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-        <div className="min-w-0 rounded-2xl bg-white/25 px-1.5 py-2.5">
-          <div className="truncate text-xs text-white/80">Days left</div>
-          <div className="truncate text-sm font-extrabold tabular-nums @min-[21rem]:text-base">{stats.left ?? "—"}</div>
-        </div>
-        <div className="min-w-0 rounded-2xl bg-white/25 px-1.5 py-2.5">
-          <div className="truncate text-xs text-white/80">{stats.over ? "Spent / day" : "Left / day"}</div>
-          <div className="truncate text-sm font-extrabold tabular-nums @min-[21rem]:text-base">
-            {money(stats.over ? stats.dailySoFar : stats.dailyLeft)}
+      {loading ? (
+        <div className="mt-4 h-20 animate-pulse rounded-2xl bg-bg" />
+      ) : (
+        <>
+          <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="font-display text-3xl font-extrabold tracking-tight tabular-nums">{money(total)}</span>
+            <span className={`text-sm font-bold ${status.tone}`}>{status.text}</span>
           </div>
-        </div>
-        <div className="min-w-0 rounded-2xl bg-white/25 px-1.5 py-2.5">
-          <div className="truncate text-xs text-white/80">Daily pace</div>
-          <div className="truncate text-sm font-extrabold tabular-nums @min-[21rem]:text-base">{money(budget / Math.max(1, Math.round((period.to.getTime() - period.from.getTime()) / 86_400_000)))}</div>
-        </div>
-      </div>
-      <p className="mt-3 text-xs text-white/75">
-        Budget covers everything this period, all categories. Change it in Settings → Monthly budget.
-      </p>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-bg ring-1 ring-line/50" aria-hidden>
+            <div
+              className={`h-full origin-left rounded-full transition-transform duration-500 ease-[var(--ease-out)] ${over ? "bg-danger" : "bg-accent"}`}
+              style={{ transform: `scaleX(${Math.min(1, used)})` }}
+            />
+          </div>
+          <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-ink-soft tabular-nums">
+            <span>
+              {Math.round(used * 100)}% of {moneyWhole(budget)}
+            </span>
+            <span className={over ? "font-bold text-danger" : ""}>
+              {over ? `${money(-remaining)} over` : `${money(remaining)} left`}
+            </span>
+          </div>
+          {left !== null && left > 0 && (
+            <p className="mt-0.5 text-sm text-ink-soft tabular-nums">
+              {left} day{left === 1 ? "" : "s"} to go
+              {over ? `, ${money(total / elapsed)} a day so far` : `, about ${money(remaining / left)} a day`}
+            </p>
+          )}
+        </>
+      )}
+      {children}
     </section>
   );
 }

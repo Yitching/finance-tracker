@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { money, startOfDay, startOfWeek } from "../lib/money";
-import { daysLeft, type Period } from "../lib/period";
+import type { Period } from "../lib/period";
 import { CATEGORY_EMOJI, type Expense } from "../lib/types";
 import { categoryBar, categoryChip } from "../lib/categoryStyle";
 
@@ -49,14 +49,11 @@ export function PeriodSummary({
   previous,
   previousTitle,
   expenses,
-  hideTotal = false,
 }: {
   period: Period;
   previous: Period;
   previousTitle: string;
   expenses: Expense[];
-  /** When the budget card above already shows the total and days left. */
-  hideTotal?: boolean;
 }) {
   const { total, byCategory, compareTotal, ongoing } = useMemo(() => {
     const now = Date.now();
@@ -84,22 +81,10 @@ export function PeriodSummary({
 
   const max = byCategory[0]?.[1] ?? 0;
   const diff = total - compareTotal;
-  const left = daysLeft(period);
 
   return (
     <section className="animate-fade-up rounded-3xl bg-card p-5 shadow-sm ring-1 ring-line">
-      {hideTotal ? (
-        <h2 className="font-bold">Where it went</h2>
-      ) : (
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="text-4xl font-extrabold tracking-tight tabular-nums">{money(total)}</div>
-        {left !== null && (
-          <div className="shrink-0 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800 dark:bg-amber-400/20 dark:text-amber-200">
-            {left} day{left === 1 ? "" : "s"} left
-          </div>
-        )}
-      </div>
-      )}
+      <h2 className="font-bold">Where it went</h2>
       {compareTotal > 0 && (
         <div className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-bold ${diff > 0 ? "bg-red-100 text-red-700 dark:bg-red-400/20 dark:text-red-200" : "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/20 dark:text-emerald-200"}`}>
           {diff > 0 ? "▲" : "▼"} {money(Math.abs(diff))} vs {ongoing ? `same point of ${previousTitle}` : previousTitle}
