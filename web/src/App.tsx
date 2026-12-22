@@ -1075,7 +1075,7 @@ function Home() {
                         <button
                           onClick={() => arrange(toggleSection(homeLayout, id))}
                           className={`rounded-xl px-3 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
-                            hidden ? "bg-accent text-white ring-accent" : "bg-card ring-line"
+                            hidden ? "bg-accent text-on-accent ring-accent" : "bg-card ring-line"
                           }`}
                         >
                           {hidden ? "Show" : "Hide"}

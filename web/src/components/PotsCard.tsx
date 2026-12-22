@@ -107,7 +107,7 @@ function Jar({
       <div className={`relative w-full max-w-[5.5rem] ${over ? "jar-shake" : ""}`} aria-hidden>
         {/* Lid, knocked off when the jar overflows */}
         <div
-          className={`mx-auto h-2.5 w-3/5 rounded-t-md rounded-b-sm bg-ink-faint/60 ${over ? "jar-lid-off" : ""}`}
+          className={`mx-auto h-2.5 w-3/5 rounded-t-md rounded-b-sm bg-ink-faint/50 ${over ? "jar-lid-off" : ""}`}
         />
         <div className="relative mt-0.5">
         {/* Glass */}
@@ -129,7 +129,7 @@ function Jar({
           <div className="absolute top-3 left-2 h-12 w-1.5 rounded-full bg-white/50" />
           <div
             className={`absolute inset-x-0 bottom-2 text-sm font-extrabold tabular-nums ${
-              fill > 0.25 ? "text-white drop-shadow-sm" : "text-ink"
+              fill > 0.25 ? "text-[#231a12]" : "text-ink"
             }`}
           >
             {shownPct}%
@@ -172,20 +172,18 @@ function Jar({
       </div>
       <div className={`${over ? "mt-3.5" : "mt-1.5"} w-full truncate text-xs font-bold`}>{pot.name}</div>
       <div
-        className={`text-[11px] tabular-nums ${
-          empty ? "font-bold text-pink-600 dark:text-pink-400" : hit ? "font-bold text-emerald-600 dark:text-emerald-400" : low ? "font-bold text-amber-600 dark:text-amber-400" : "text-ink-soft"
+        className={`text-xs tabular-nums ${
+          empty ? "font-bold text-accent" : hit ? "font-bold text-good" : low ? "font-bold text-amber-700 dark:text-amber-400" : "text-ink-soft"
         }`}
       >
         {status}
       </div>
       {pot.only ? (
         <>
-          <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[10px] font-bold text-accent">{monthLabel} only</span>
-          <div className="text-[10px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual ?? pot.amount)}</div>
+          <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] font-bold text-accent">{monthLabel} only</span>
+          <div className="text-[11px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual ?? pot.amount)}</div>
         </>
-      ) : (
-        <div className="text-[10px] text-ink-faint tabular-nums">of {moneyWhole(pot.amount)}</div>
-      )}
+      ) : null}
       {save && !hit && (
         <div className="mt-1 flex gap-1">
           {[10, 50].map((n) => (

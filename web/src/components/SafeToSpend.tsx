@@ -80,7 +80,7 @@ export function SafeToSpend({
           ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)} a day, a little lower to make up for it.`
           : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${money(budget)} starts on ${nextStart}.`
         : s.spentToday > 0
-          ? `You've logged ${money(s.spentToday)} today, out of a ${money(s.allowance)} share.`
+          ? `You've logged ${money(s.spentToday)} of today's ${money(s.allowance)}.`
           : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
 
   // Over for the month, with a daily target: the headline becomes today's target, since
@@ -110,21 +110,21 @@ export function SafeToSpend({
   return (
     <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
       <div className="flex items-center gap-2">
-        <span className="text-sm font-bold text-white/90">{label}</span>
+        <span className="text-sm font-bold text-white">{label}</span>
         <span className="flex-1" />
-        <span className="text-xs text-white/85">
+        <span className="text-xs text-white">
           {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
         </span>
       </div>
       <div className="animate-pop mt-1 flex flex-wrap items-baseline gap-x-2">
         <span className="font-display text-5xl font-extrabold tracking-tight tabular-nums">{headline[0]}</span>
-        {headline[1] && <span className="text-base font-bold text-white/90">{headline[1]}</span>}
+        {headline[1] && <span className="text-base font-bold text-white">{headline[1]}</span>}
       </div>
-      <p className="mt-1 text-sm text-white/90">{line}</p>
+      <p className="mt-1 text-sm text-white">{line}</p>
 
       {/* Over for the month: set what you'll spend each day until it ends (weekdays / weekends). */}
       {target && over && (
-        <div className="mt-3 rounded-2xl bg-white/20 p-3 text-sm">
+        <div className="mt-3 rounded-2xl bg-black/15 p-3 text-sm">
           {targetDraft ? (
             <div className="animate-fade-up space-y-2">
               <p>
@@ -142,7 +142,7 @@ export function SafeToSpend({
                         inputMode="decimal"
                         placeholder={k === "weekday" ? "20" : "40"}
                         aria-label={k === "weekday" ? "Weekday target" : "Weekend target"}
-                        className="w-full bg-transparent pl-1 font-bold tabular-nums outline-none placeholder:text-pink-300"
+                        className="w-full bg-transparent pl-1 font-bold tabular-nums outline-none placeholder:text-pink-700/60"
                       />
                     </span>
                   </label>
@@ -161,7 +161,7 @@ export function SafeToSpend({
                   </button>
                 )}
                 <span className="flex-1" />
-                <button onClick={() => setTargetDraft(null)} className="text-xs font-bold text-white/90">
+                <button onClick={() => setTargetDraft(null)} className="text-xs font-bold text-white">
                   Cancel
                 </button>
                 <button
@@ -199,17 +199,17 @@ export function SafeToSpend({
         </div>
       )}
       {s.committed > 0 && !s.budgetGone && (
-        <p className="mt-0.5 text-xs text-white/80">{money(s.committed)} held back for bills due before {nextStart}.</p>
+        <p className="mt-0.5 text-xs text-white">{money(s.committed)} held back for bills due before {nextStart}.</p>
       )}
       {recovery && recovery.off > 0 && (
-        <p className="mt-0.5 text-xs text-white/80">
+        <p className="mt-0.5 text-xs text-white">
           This month's budget is {moneyWhole(budget)}: {money(recovery.off)} off to pay back an earlier month.
         </p>
       )}
 
       {/* Over for the whole month: pay it back over the next 1–3 months instead of just showing red. */}
       {recovery && over && (
-        <div className="mt-3 rounded-2xl bg-white/20 p-3 text-sm">
+        <div className="mt-3 rounded-2xl bg-black/15 p-3 text-sm">
           {recovery.plan ? (
             <div className="flex items-start gap-3">
               <p className="min-w-0 flex-1">
@@ -240,11 +240,11 @@ export function SafeToSpend({
                       {o.months} month{o.months === 1 ? "" : "s"}
                     </span>
                     <span className="block font-display text-lg font-extrabold tabular-nums">−{moneyWhole(o.perMonth)}</span>
-                    <span className="block text-[11px] text-pink-900/70 tabular-nums">budget {moneyWhole(o.budgetAfter)}</span>
+                    <span className="block text-[11px] text-pink-900 tabular-nums">budget {moneyWhole(o.budgetAfter)}</span>
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-white/85">Starts {recovery.nextLabel}. Anything else you spend before {nextStart} is added to it.</p>
+              <p className="text-xs text-white">Starts {recovery.nextLabel}. Anything else you spend before {nextStart} is added to it.</p>
             </div>
           ) : (
             <div className="flex items-center gap-3">
@@ -261,7 +261,7 @@ export function SafeToSpend({
       )}
 
       <div className="mt-3">
-        <div className="flex items-baseline justify-between gap-2 text-xs text-white/85">
+        <div className="flex items-baseline justify-between gap-2 text-xs text-white">
           <span className="min-w-0 truncate">
             {periodTitle(period, statementDay)} · {moneyWhole(s.total)} of {moneyWhole(budget)}
           </span>
@@ -282,12 +282,12 @@ export function SafeToSpend({
           <button
             onClick={() => setWhatIfOpen((o) => !o)}
             aria-expanded={whatIfOpen}
-            className="text-sm font-bold text-white/95 underline decoration-white/40 underline-offset-4 active:scale-95"
+            className="text-sm font-bold text-white underline decoration-white/40 underline-offset-4 active:scale-95"
           >
             {whatIfOpen ? "Hide what if" : "What if I spend more today?"}
           </button>
           {whatIfOpen && (
-            <div className="animate-fade-up mt-2 rounded-2xl bg-white/20 p-3">
+            <div className="animate-fade-up mt-2 rounded-2xl bg-black/15 p-3">
               <input
                 type="range"
                 min={0}

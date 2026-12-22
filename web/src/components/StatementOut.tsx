@@ -32,7 +32,7 @@ export function StatementOut({
       <button
         onClick={() => setAsking(true)}
         className={`text-sm font-bold underline underline-offset-4 active:scale-95 ${
-          pop ? "text-white/95 decoration-white/40" : "text-accent decoration-accent/30"
+          pop ? "text-white decoration-white/40" : "text-accent decoration-accent/30"
         }`}
       >
         🧾 Statement's out? Start a new budget
@@ -41,7 +41,7 @@ export function StatementOut({
   }
 
   return (
-    <div className={`animate-fade-up rounded-2xl p-3 text-sm ${pop ? "bg-white/20" : "bg-bg ring-1 ring-line"}`}>
+    <div className={`animate-fade-up rounded-2xl p-3 text-sm ${pop ? "bg-black/15" : "bg-bg ring-1 ring-line"}`}>
       <p className={pop ? "text-white" : ""}>
         End <b>{periodTitle(current, statementDay)}</b> today and start <b>{periodTitle(next, statementDay)}</b>?
         Spending from today counts towards the new budget.
@@ -66,7 +66,7 @@ export function StatementOut({
         </button>
         <button
           onClick={() => setAsking(false)}
-          className={`rounded-full px-4 py-2 font-bold ${pop ? "text-white/90" : "text-ink-soft"}`}
+          className={`rounded-full px-4 py-2 font-bold ${pop ? "text-white" : "text-ink-soft"}`}
         >
           Cancel
         </button>

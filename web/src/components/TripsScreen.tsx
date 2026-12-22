@@ -163,17 +163,17 @@ function TripPage({
           <span className="text-4xl">{trip.emoji}</span>
           <div className="min-w-0 flex-1">
             <div className="text-xl font-extrabold break-words">{trip.name}</div>
-            <div className="text-sm text-white/85">
+            <div className="text-sm text-white">
               {tripDates(trip)} ·{" "}
               {s.status === "on" ? `day ${s.dayOf} of ${s.days}` : s.status === "upcoming" ? "starts soon" : `${s.days} days`}
             </div>
           </div>
-          <button onClick={onEdit} className="rounded-full bg-white/25 px-3 py-1.5 text-xs font-bold">
+          <button onClick={onEdit} className="rounded-full bg-black/15 px-3 py-1.5 text-xs font-bold">
             Edit
           </button>
         </div>
         <div className="mt-4 text-4xl font-extrabold tracking-tight tabular-nums">{money(s.spent)}</div>
-        <div className="text-sm text-white/90">
+        <div className="text-sm text-white">
           {trip.budget === null
             ? "spent so far"
             : s.left !== null && s.left >= 0
@@ -186,7 +186,7 @@ function TripPage({
           </div>
         )}
         {s.perDayLeft !== null && s.status !== "done" && (
-          <p className="mt-3 rounded-2xl bg-white/20 px-3 py-2 text-sm">
+          <p className="mt-3 rounded-2xl bg-black/15 px-3 py-2 text-sm">
             {s.status === "on" ? (
               <>
                 <b className="tabular-nums">{money(s.perDayLeft)}</b> a day for the {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"}{" "}
@@ -322,7 +322,7 @@ function TripEditor({
         <button onClick={onCancel} className="rounded-xl px-3 py-2 text-sm font-medium text-ink-soft">
           Cancel
         </button>
-        <button disabled={busy} onClick={() => void save()} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+        <button disabled={busy} onClick={() => void save()} className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-60">
           {busy ? "Saving…" : "Save"}
         </button>
       </div>

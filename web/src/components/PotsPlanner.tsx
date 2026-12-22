@@ -176,7 +176,7 @@ export function PotsPlanner({
               <button onClick={() => setEditing(null)} className="rounded-xl px-3 py-2 text-sm font-medium text-ink-soft">
                 Cancel
               </button>
-              <button onClick={save} className="rounded-xl bg-accent px-5 py-2 text-sm font-bold text-white">
+              <button onClick={save} className="rounded-xl bg-accent px-5 py-2 text-sm font-bold text-on-accent">
                 Save
               </button>
             </div>

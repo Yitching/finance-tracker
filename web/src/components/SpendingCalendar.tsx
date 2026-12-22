@@ -5,7 +5,7 @@ import type { Period } from "../lib/period";
 import type { Expense, ExpensePatch } from "../lib/types";
 import { RecentList } from "./RecentList";
 
-const HEAT = ["bg-heat-1", "bg-heat-2", "bg-heat-3", "bg-heat-4 text-white", "bg-heat-5 text-white"];
+const HEAT = ["bg-heat-1", "bg-heat-2", "bg-heat-3", "bg-heat-4 text-(--color-heat-4-ink)", "bg-heat-5 text-(--color-heat-5-ink)"];
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 
 type Day = { date: Date; total: number; rows: Expense[]; past: boolean; today: boolean; bills: BillMark[] };

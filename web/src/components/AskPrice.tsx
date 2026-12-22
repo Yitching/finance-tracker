@@ -32,7 +32,7 @@ export function AskPrice({
         placeholder="0.00"
         className="w-20 rounded-xl bg-bg px-2 py-2 text-right tabular-nums outline-none"
       />
-      <button className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-white">Add</button>
+      <button className="rounded-xl bg-accent px-3 py-2 text-sm font-semibold text-on-accent">Add</button>
       <button type="button" onClick={onSkip} className="px-2 text-sm text-ink-soft">
         Skip
       </button>

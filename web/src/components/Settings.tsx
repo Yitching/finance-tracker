@@ -447,7 +447,7 @@ export function Settings({
             />
             <button
               onClick={() => void changeMonthlyBudget()}
-              className="shrink-0 rounded-xl bg-accent px-4 py-2.5 font-semibold text-white active:scale-[0.98]"
+              className="shrink-0 rounded-xl bg-accent px-4 py-2.5 font-semibold text-on-accent active:scale-[0.98]"
             >
               Save
             </button>
@@ -603,7 +603,7 @@ export function Settings({
             />
             <button
               onClick={addPot}
-              className="shrink-0 rounded-xl bg-accent px-4 py-2 font-semibold text-white active:scale-[0.98]"
+              className="shrink-0 rounded-xl bg-accent px-4 py-2 font-semibold text-on-accent active:scale-[0.98]"
             >
               Add
             </button>
@@ -612,7 +612,7 @@ export function Settings({
 
         <button
           onClick={() => void savePots()}
-          className="w-full rounded-2xl bg-accent px-4 py-3 font-semibold text-white active:scale-[0.98]"
+          className="w-full rounded-2xl bg-accent px-4 py-3 font-semibold text-on-accent active:scale-[0.98]"
         >
           Save pots
         </button>
@@ -638,7 +638,7 @@ export function Settings({
           <button
             onClick={() => void createToken()}
             disabled={busy}
-            className="w-full rounded-2xl bg-accent px-4 py-3 font-semibold text-white active:scale-[0.98] disabled:opacity-60"
+            className="w-full rounded-2xl bg-accent px-4 py-3 font-semibold text-on-accent active:scale-[0.98] disabled:opacity-60"
           >
             Create phone token
           </button>

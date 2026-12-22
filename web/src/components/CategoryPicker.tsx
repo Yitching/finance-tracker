@@ -18,7 +18,7 @@ export function CategoryPicker({
           type="button"
           onClick={() => onChange(c)}
           className={`shrink-0 rounded-full px-3 py-1 text-sm ${
-            c === value ? "bg-accent text-white" : "bg-card ring-1 ring-line"
+            c === value ? "bg-accent text-on-accent" : "bg-card ring-1 ring-line"
           }`}
         >
           {CATEGORY_EMOJI[c]} {c}

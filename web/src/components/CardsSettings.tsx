@@ -245,7 +245,7 @@ export function CardsSettings({
 
       <button
         onClick={() => void save()}
-        className="w-full rounded-xl bg-accent px-4 py-2.5 font-semibold text-white active:scale-[0.98]"
+        className="w-full rounded-xl bg-accent px-4 py-2.5 font-semibold text-on-accent active:scale-[0.98]"
       >
         Save cards
       </button>

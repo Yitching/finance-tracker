@@ -237,7 +237,7 @@ export function RecurringSettings({
             <button
               disabled={busy}
               onClick={() => void save()}
-              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+              className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-60"
             >
               {busy ? "Saving…" : "Save"}
             </button>

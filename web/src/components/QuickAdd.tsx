@@ -120,7 +120,7 @@ export function QuickAdd({ onSubmit, onRemembered, onPhoto, onStatement, memory,
           value={day ?? dateValue()}
           onChange={(v) => onDayChange(v === dateValue() ? null : v)}
           className={`min-w-0 truncate rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
-            day ? "bg-accent text-white" : "text-ink-soft active:bg-bg"
+            day ? "bg-accent text-on-accent" : "text-ink-soft active:bg-bg"
           }`}
         >
           📅 {day ? `Logging for ${dayLabel(onDay(day).toISOString())}` : "Today"} ▾
