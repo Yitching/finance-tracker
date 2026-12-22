@@ -721,7 +721,7 @@ function Home() {
             subtitle={
               {
                 spending: "Every expense, by period",
-                insights: "Charts, patterns and your bills",
+                insights: "Patterns and your bills",
                 trips: "Travel, kept apart from the month",
                 cards: "Which card to use, and what you've earned",
                 home: "",
@@ -867,7 +867,7 @@ function Home() {
             )}
           </div>
         ) : view === "insights" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24"><Insights expenses={expenses}>
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses}>
               <BillsRadar
                 outlook={outlook}
                 hidden={hiddenBills}
@@ -921,13 +921,14 @@ function Home() {
             />
           </div>
         ) : view === "cards" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28">
             <CardRewards
               settings={cardSettings}
               expenses={homeExpenses}
               period={homePeriod}
               statementDay={statementDay}
               onManage={() => open("settings")}
+              onAssign={(id, card) => void update(id, { card })}
             />
           </div>
         ) : view === "inbox" ? (
