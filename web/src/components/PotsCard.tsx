@@ -16,16 +16,20 @@ export function PotsCard({
   spentByCategory,
   onAddToPot,
   onManage,
+  monthLabel,
 }: {
-  pots: Pot[];
+  /** This month's pots (a one-month change is marked with `only` and its `usual` amount). */
+  pots: (Pot & { only?: boolean; usual?: number })[];
   spentByCategory: Record<string, number>;
   onAddToPot: (id: string, amount: number) => void;
   onManage: () => void;
+  /** e.g. "Dec", for the "Dec only" tag and the heading. */
+  monthLabel: string;
 }) {
   return (
     <section className="animate-fade-up rounded-3xl bg-card p-4">
       <div className="flex items-center gap-2">
-        <h2 className="text-xs font-bold tracking-wide text-ink-soft uppercase">Pots</h2>
+        <h2 className="text-xs font-bold tracking-wide text-ink-soft uppercase">Pots · {monthLabel}</h2>
         <span className="flex-1" />
         <button onClick={onManage} className="text-sm font-bold text-accent active:scale-95">
           Manage
@@ -42,6 +46,7 @@ export function PotsCard({
               pot={pot}
               spent={pot.kind === "spend" ? (spentByCategory[pot.category ?? ""] ?? 0) : 0}
               onAdd={(n) => onAddToPot(pot.id, n)}
+              monthLabel={monthLabel}
             />
           ))}
         </ul>
@@ -50,7 +55,17 @@ export function PotsCard({
   );
 }
 
-function Jar({ pot, spent, onAdd }: { pot: Pot; spent: number; onAdd: (amount: number) => void }) {
+function Jar({
+  pot,
+  spent,
+  onAdd,
+  monthLabel,
+}: {
+  pot: Pot & { only?: boolean; usual?: number };
+  spent: number;
+  onAdd: (amount: number) => void;
+  monthLabel: string;
+}) {
   const save = pot.kind === "save";
   const left = pot.amount - spent;
   // Spending jars hold what's left; saving jars hold what's saved.
@@ -163,7 +178,14 @@ function Jar({ pot, spent, onAdd }: { pot: Pot; spent: number; onAdd: (amount: n
       >
         {status}
       </div>
-      <div className="text-[10px] text-ink-faint tabular-nums">of {moneyWhole(pot.amount)}</div>
+      {pot.only ? (
+        <>
+          <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[10px] font-bold text-accent">{monthLabel} only</span>
+          <div className="text-[10px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual ?? pot.amount)}</div>
+        </>
+      ) : (
+        <div className="text-[10px] text-ink-faint tabular-nums">of {moneyWhole(pot.amount)}</div>
+      )}
       {save && !hit && (
         <div className="mt-1 flex gap-1">
           {[10, 50].map((n) => (

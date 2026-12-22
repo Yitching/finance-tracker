@@ -24,6 +24,9 @@ import { useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
 import { BudgetCard } from "./components/BudgetCard";
 import { PotsCard } from "./components/PotsCard";
+import { PotRows, PotsPlanner } from "./components/PotsPlanner";
+import { ScreenHeader } from "./components/ScreenHeader";
+import { applyPotChange, potsFor, usePotChanges, type Pot } from "./lib/pots";
 import { SafeToSpend } from "./components/SafeToSpend";
 import { PaceChart } from "./components/PaceChart";
 import { SpendingCalendar } from "./components/SpendingCalendar";
@@ -53,7 +56,7 @@ export default function App() {
 }
 
 type Toast = { text: string; undo?: () => void };
-type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips";
+type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "pots";
 
 function Home() {
   const {
@@ -86,6 +89,8 @@ function Home() {
   const [monthlyBudget, setMonthlyBudget] = useMonthlyBudget();
   const budget = monthlyBudget ?? DEFAULT_BUDGET;
   const [pots, setPots, addToPot] = usePots();
+  // Month-by-month pot amounts: a change for one month, or from a month onwards.
+  const [potChanges, setPotChanges] = usePotChanges();
   const [cardSettings, setCardSettings] = useCardSettings();
   const [categoryColours, setCategoryColours] = useCategoryColours();
   const recurringApi = useRecurringExpenses();
@@ -309,6 +314,38 @@ function Home() {
     });
   }, [expenses, homePeriod]);
 
+  const homePots = useMemo(() => potsFor(pots, homePeriod.key, potChanges), [pots, homePeriod, potChanges]);
+  const shortMonth = (key: string) => {
+    const [y, m] = key.split("-").map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString("en-SG", { month: "short" });
+  };
+  /** Spending by category in a list of expenses. */
+  const byCategory = (rows: Expense[]) => {
+    const out: Record<string, number> = {};
+    for (const e of rows) out[e.category] = (out[e.category] ?? 0) + e.amount;
+    return out;
+  };
+
+  /**
+   * Settings edits pots for this month onwards: a changed amount becomes a new usual amount
+   * from this month, so past months keep theirs. New pots and other edits save as before.
+   */
+  async function savePotsFromSettings(next: Pot[]) {
+    const before = new Map(homePots.map((p) => [p.id, p]));
+    let changes = potChanges;
+    const kept = next.map((p) => {
+      const old = before.get(p.id);
+      const base = pots.find((b) => b.id === p.id);
+      if (old && base && old.kind === "spend" && p.kind === "spend" && old.amount !== p.amount) {
+        changes = applyPotChange(changes, { pot: p.id, period: homePeriod.key, amount: p.amount, scope: "onwards" });
+        return { ...p, amount: base.amount };
+      }
+      return p;
+    });
+    await setPots(kept);
+    if (changes !== potChanges) await setPotChanges(changes);
+  }
+
   // Spending pots: what each category has used in the period you're in now.
   const homeSpentByCategory = useMemo(() => {
     const from = homePeriod.from.getTime();
@@ -326,12 +363,12 @@ function Home() {
   useEffect(() => {
     if (loading) return;
     const over = new Set(
-      pots.filter((p) => p.kind === "spend" && (homeSpentByCategory[p.category ?? ""] ?? 0) > p.amount).map((p) => p.id),
+      homePots.filter((p) => p.kind === "spend" && (homeSpentByCategory[p.category ?? ""] ?? 0) > p.amount).map((p) => p.id),
     );
     const before = overPots.current;
     overPots.current = over;
     if (before && [...over].some((id) => !before.has(id))) feedback("overflow");
-  }, [loading, pots, homeSpentByCategory]);
+  }, [loading, homePots, homeSpentByCategory]);
 
   const sources = useMemo(() => [...new Set(historyExpenses.map((e) => e.source).filter(Boolean))].sort(), [historyExpenses]);
   const filteredHistory = useMemo(() => historyExpenses.filter((e) => {
@@ -724,6 +761,18 @@ function Home() {
                   expenses={filteredHistory}
                   hideTotal
                 />
+                {pots.length > 0 && (
+                  <section className="space-y-2">
+                    <h2 className="px-1 text-xs font-bold tracking-wide text-ink-soft uppercase">
+                      Pots in {periodTitle(period, statementDay)}
+                    </h2>
+                    <PotRows
+                      pots={potsFor(pots, period.key, potChanges)}
+                      spent={byCategory(periodExpenses)}
+                      monthLabel={shortMonth(period.key)}
+                    />
+                  </section>
+                )}
                 <RecentList expenses={visiblePeriodExpenses} onDelete={handleDelete} onUpdate={update} />
               </>
             )}
@@ -764,6 +813,24 @@ function Home() {
               onUpdateExpense={update}
             />
           </div>
+        ) : view === "pots" ? (
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
+            <ScreenHeader title="Pots" subtitle="Month by month" onBack={goHome} />
+            <PotsPlanner
+              pots={pots}
+              changes={potChanges}
+              onChanges={(next) => {
+                feedback("keep");
+                setPotChanges(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your pots" }));
+              }}
+              current={homePeriod}
+              statementDay={statementDay}
+              periodEnds={periodEnds}
+              spendIn={async (p) => byCategory(await getConfirmedRange(p.from.toISOString(), p.to.toISOString()))}
+              budget={budget}
+              onEditPots={() => open("settings")}
+            />
+          </div>
         ) : view === "cards" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
             <CardRewards
@@ -798,8 +865,8 @@ function Home() {
             }
             monthlyBudget={monthlyBudget}
             onMonthlyBudgetChange={(b) => setMonthlyBudget(b)}
-            pots={pots}
-            onPotsChange={(p) => setPots(p)}
+            pots={homePots.map(({ only: _only, usual: _usual, ...p }) => p)}
+            onPotsChange={savePotsFromSettings}
             cardSettings={cardSettings}
             onCardSettingsChange={setCardSettings}
             recurringExpenses={recurringApi.rules}
@@ -869,14 +936,15 @@ function Home() {
     ),
     pots: (
       <PotsCard
-        pots={pots}
+        pots={homePots}
+        monthLabel={shortMonth(homePeriod.key)}
         spentByCategory={homeSpentByCategory}
         onAddToPot={(id, amount) => {
           const pot = pots.find((p) => p.id === id);
           feedback(pot && pot.saved < pot.amount && pot.saved + amount >= pot.amount ? "target" : "log");
           void addToPot(id, amount);
         }}
-        onManage={() => open("settings")}
+        onManage={() => open("pots")}
       />
     ),
     chips: <Chips memory={memory} onTap={(m) => void handleChip(m)} />,
