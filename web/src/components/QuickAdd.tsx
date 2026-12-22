@@ -142,7 +142,7 @@ export function QuickAdd({ onSubmit, onRemembered, onPhoto, onStatement, memory,
             aria-pressed={trip.on}
             aria-label={trip.on ? `Logging to ${trip.name}. Tap to log as everyday spending` : `Logging as everyday spending. Tap to log to ${trip.name}`}
             className={`min-w-0 shrink truncate rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap transition active:scale-95 ${
-              trip.on ? "bg-accent/15 text-accent" : "text-ink-soft ring-1 ring-line"
+              trip.on ? "bg-accent/15 text-ink" : "text-ink-soft ring-1 ring-line"
             }`}
           >
             {trip.emoji} {trip.on ? `${trip.name} ✓` : "Everyday"}

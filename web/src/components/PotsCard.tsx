@@ -37,7 +37,7 @@ export function PotsCard({
       </div>
 
       {pots.length === 0 ? (
-        <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">No pots yet. Add one in Settings → Pots.</p>
+        <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">No pots yet. Add one in Settings → Budget and pots.</p>
       ) : (
         <ul className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-x-2 gap-y-4">
           {pots.map((pot) => (
@@ -180,7 +180,7 @@ function Jar({
       </div>
       {pot.only ? (
         <>
-          <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] font-bold text-accent">{monthLabel} only</span>
+          <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] font-bold text-ink">{monthLabel} only</span>
           <div className="text-[11px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual ?? pot.amount)}</div>
         </>
       ) : null}

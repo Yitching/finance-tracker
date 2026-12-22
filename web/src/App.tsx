@@ -13,7 +13,7 @@ import { PeriodSummary, SummaryStrip } from "./components/Summary";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
-import { Settings } from "./components/Settings";
+import { Settings, type SettingsGroup } from "./components/Settings";
 import { Insights } from "./components/Insights";
 import { periodContaining, periodFor, periodTitle, shiftPeriod, type Period } from "./lib/period";
 import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
@@ -148,13 +148,17 @@ function Home() {
     setFilters(NO_FILTERS);
     setSpendingPanel((p) => (p === panel ? null : panel));
   }
+  // Settings opens on its list of groups, or straight at one setting when a screen links to it.
+  const [settingsAt, setSettingsAt] = useState<{ group: SettingsGroup | null; fold: string | null }>({ group: null, fold: null });
   const toastTimer = useRef<number | undefined>(undefined);
 
   // Each screen gets a history entry, so Android's back gesture returns home instead of closing the app.
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       setAdding(false);
-      setView((e.state as { view?: View } | null)?.view ?? "home");
+      const state = e.state as { view?: View; group?: SettingsGroup; fold?: string } | null;
+      setSettingsAt({ group: state?.group ?? null, fold: state?.fold ?? null });
+      setView(state?.view ?? "home");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -163,7 +167,14 @@ function Home() {
   function open(v: View) {
     setAdding(false);
     window.history.pushState({ view: v }, "");
+    setSettingsAt({ group: null, fold: null });
     setView(v);
+    window.scrollTo({ top: 0 });
+  }
+  function openSettings(group: SettingsGroup, fold: string | null = null) {
+    open("settings");
+    window.history.replaceState({ view: "settings", group, fold }, "");
+    setSettingsAt({ group, fold });
   }
   const goHome = () => window.history.back();
 
@@ -877,7 +888,7 @@ function Home() {
                 onHide={billPrefs.hide}
                 onUnhide={billPrefs.unhide}
                 onSeen={billPrefs.markSeen}
-                onManageRecurring={() => open("settings")}
+                onManageRecurring={() => openSettings("budget", "recurring")}
               />
             </Insights></div>
         ) : view === "trips" ? (
@@ -917,7 +928,7 @@ function Home() {
               periodEnds={periodEnds}
               spendIn={async (p) => byCategory(await getConfirmedRange(p.from.toISOString(), p.to.toISOString()))}
               budget={budget}
-              onEditPots={() => open("settings")}
+              onEditPots={() => openSettings("budget", "pots")}
             />
           </div>
         ) : view === "cards" ? (
@@ -927,7 +938,7 @@ function Home() {
               expenses={homeExpenses}
               period={homePeriod}
               statementDay={statementDay}
-              onManage={() => open("settings")}
+              onManage={() => openSettings("cards")}
               onAssign={(id, card) => void update(id, { card })}
             />
           </div>
@@ -943,6 +954,9 @@ function Home() {
           />
         ) : (
           <Settings
+            group={settingsAt.group}
+            initialFold={settingsAt.fold}
+            onOpenGroup={openSettings}
             onBack={goHome}
             onCaptured={() => void refresh()}
             statementDay={statementDay}
@@ -972,7 +986,7 @@ function Home() {
             onArrangeHome={() => {
               setArranging(true);
               setLastMoved(null);
-              goHome();
+              open("home");
             }}
             onStatementDayChange={(d) => {
               setPeriodKey(null);

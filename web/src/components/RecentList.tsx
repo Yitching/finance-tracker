@@ -165,7 +165,7 @@ function EditRow({
       {expense.recurring_id ? (
         <p className="flex items-center gap-1.5 text-xs text-ink-soft">
           <RepeatIcon className="size-3.5 text-accent" />
-          Part of a recurring expense. Change it in Settings → Recurring expenses.
+          Part of a recurring expense. Change it in Settings → Budget and pots.
         </p>
       ) : (
         canRepeat && (

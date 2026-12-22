@@ -216,7 +216,7 @@ export function PotRows({
               <span className="block text-sm font-bold break-words">{p.name}</span>
               <span className="block text-xs text-ink-soft">
                 {p.only && (
-                  <span className="mr-1 rounded-full bg-accent/15 px-1.5 py-px text-[10px] font-bold text-accent">{monthLabel} only</span>
+                  <span className="mr-1 rounded-full bg-accent/15 px-1.5 py-px text-[10px] font-bold text-ink">{monthLabel} only</span>
                 )}
                 {save
                   ? `${money(p.saved)} saved · carries over`
