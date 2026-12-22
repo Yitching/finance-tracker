@@ -39,6 +39,7 @@ import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
 import { TripsScreen } from "./components/TripsScreen";
 import { AppTop, type Tab } from "./components/AppTabs";
+import { Icon } from "./components/Icons";
 import { activeTrip, tripStats, TripsContext, useTrips } from "./lib/trips";
 import { DEFAULT_LAYOUT, moveSection, sectionLabel, toggleSection, useHomeLayout, type HomeLayout, type HomeSectionId } from "./lib/homeLayout";
 
@@ -79,6 +80,8 @@ function Home() {
   } = useLedger();
   const [view, setView] = useState<View>("home");
   const [busy, setBusy] = useState(false);
+  // Quick add, opened from the + button on tabs other than Home (where it's always there).
+  const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   // Each "how much was X?" remembers which day X was logged for.
   const [askQueue, setAskQueue] = useState<{ item: string; day: string | null }[]>([]);
@@ -140,12 +143,16 @@ function Home() {
 
   // Each screen gets a history entry, so Android's back gesture returns home instead of closing the app.
   useEffect(() => {
-    const onPop = (e: PopStateEvent) => setView((e.state as { view?: View } | null)?.view ?? "home");
+    const onPop = (e: PopStateEvent) => {
+      setAdding(false);
+      setView((e.state as { view?: View } | null)?.view ?? "home");
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   function open(v: View) {
+    setAdding(false);
     window.history.pushState({ view: v }, "");
     setView(v);
   }
@@ -156,6 +163,7 @@ function Home() {
   function switchTab(tab: Tab) {
     if (tab === "trips") setOpenTripId(null);
     window.scrollTo({ top: 0 });
+    setAdding(false);
     if (tab === view) return;
     if (tab === "home") return goHome();
     if (view === "home") return open(tab);
@@ -662,6 +670,29 @@ function Home() {
     </div>
   );
 
+  const askPrice = askQueue[0] && (
+    <AskPrice
+      key={askQueue[0].item + askQueue.length}
+      item={askQueue[0].item}
+      onSave={(n) => void handleAskedPrice(askQueue[0], n)}
+      onSkip={() => setAskQueue((q) => q.slice(1))}
+    />
+  );
+  /** `after` runs once something has been logged: the other tabs close quick add then. */
+  const quickAdd = (after?: () => void) => (
+    <QuickAdd
+      onSubmit={(text) => handleText(text).then(after)}
+      onRemembered={(item, amount, category) => handleRemembered(item, amount, category).then(after)}
+      onPhoto={(file) => handlePhoto(file).then(after)}
+      onStatement={(file) => handleStatement(file).then(after)}
+      memory={memory}
+      busy={busy}
+      day={day}
+      onDayChange={setDay}
+      trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
+    />
+  );
+
   // Home only lists today and yesterday; the full history lives in Spending.
   const recent = useMemo(() => {
     const from = startOfDay(new Date(Date.now() - 86_400_000)).getTime();
@@ -890,11 +921,34 @@ function Home() {
             }}
           />
         )}
-        {toastBar && (
-          <div className="fixed inset-x-0 bottom-0 z-10">
-            <div className="mx-auto max-w-lg px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">{toastBar}</div>
+        {/* Every tab can log an expense: + opens the same quick add as Home. */}
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
+          <div className="pointer-events-auto mx-auto max-w-lg space-y-2 px-4 pb-[max(env(safe-area-inset-bottom),1rem)] empty:hidden">
+            {toastBar}
+            {isTab(view) && askPrice}
+            {isTab(view) && adding && (
+              <div className="space-y-2">
+                <button
+                  onClick={() => setAdding(false)}
+                  className="mx-auto flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg transition active:scale-95"
+                >
+                  <Icon name="close" className="size-4" />
+                  Close
+                </button>
+                {quickAdd(() => setAdding(false))}
+              </div>
+            )}
           </div>
-        )}
+          {isTab(view) && !adding && !askQueue[0] && (
+            <button
+              onClick={() => setAdding(true)}
+              aria-label="Add an expense"
+              className="pointer-events-auto mx-auto mb-[max(env(safe-area-inset-bottom),1rem)] grid size-14 place-items-center rounded-2xl bg-accent text-on-accent shadow-lg transition active:scale-95"
+            >
+              <Icon name="plus" className="size-6" />
+            </button>
+          )}
+        </div>
       </div>
       </TripsContext.Provider>
       </CadenceContext.Provider>
@@ -1149,25 +1203,8 @@ function Home() {
             </div>
           ) : (
           <>
-          {askQueue[0] && (
-            <AskPrice
-              key={askQueue[0].item + askQueue.length}
-              item={askQueue[0].item}
-              onSave={(n) => void handleAskedPrice(askQueue[0], n)}
-              onSkip={() => setAskQueue((q) => q.slice(1))}
-            />
-          )}
-          <QuickAdd
-            onSubmit={handleText}
-            onRemembered={handleRemembered}
-            onPhoto={handlePhoto}
-            onStatement={handleStatement}
-            memory={memory}
-            busy={busy}
-            day={day}
-            onDayChange={setDay}
-            trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
-          />
+          {askPrice}
+          {quickAdd()}
           </>
           )}
         </div>
