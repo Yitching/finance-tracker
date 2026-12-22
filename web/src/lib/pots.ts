@@ -127,3 +127,114 @@ export function usePots() {
 
   return [pots, save, addToPot] as const;
 }
+
+// ── Month-by-month amounts ─────────────────────────────────────────────────────
+
+/**
+ * A change to a pot's amount: for one period only ("Just December"), or from a period
+ * onwards ("December onwards", a new usual amount). Earlier periods keep theirs, so a
+ * month's pots never change after the fact.
+ */
+export type PotChange = { pot: string; period: string; amount: number; scope: "only" | "onwards" };
+
+/** A pot as it stands in one period. */
+export type PotInPeriod = Pot & {
+  /** This period's amount differs from its usual one just for this period. */
+  only: boolean;
+  /** The usual amount in this period (what it goes back to after a one-period change). */
+  usual: number;
+};
+
+function usualFor(pot: Pot, period: string, changes: PotChange[]) {
+  const latest = changes
+    .filter((c) => c.pot === pot.id && c.scope === "onwards" && c.period <= period)
+    .sort((a, b) => (a.period < b.period ? 1 : -1))[0];
+  return latest ? latest.amount : pot.amount;
+}
+
+/** Every pot with its amount for `period` ("YYYY-MM"). */
+export function potsFor(pots: Pot[], period: string, changes: PotChange[]): PotInPeriod[] {
+  return pots.map((p) => {
+    const usual = usualFor(p, period, changes);
+    const only = changes.find((c) => c.pot === p.id && c.scope === "only" && c.period === period);
+    return { ...p, amount: only ? only.amount : usual, only: !!only, usual };
+  });
+}
+
+/** Record a change; a new usual amount from a period replaces later one-period changes. */
+export function applyPotChange(changes: PotChange[], change: PotChange): PotChange[] {
+  let next = changes.filter((c) => !(c.pot === change.pot && c.period === change.period));
+  if (change.scope === "onwards") next = next.filter((c) => !(c.pot === change.pot && c.period > change.period));
+  return [...next, change];
+}
+
+/** Undo a one-period change, or a new usual amount, set in `period`. */
+export const removePotChange = (changes: PotChange[], pot: string, period: string) =>
+  changes.filter((c) => !(c.pot === pot && c.period === period));
+
+const isChange = (v: unknown): v is PotChange => {
+  const c = v as Record<string, unknown> | null;
+  return (
+    !!c &&
+    typeof c.pot === "string" &&
+    typeof c.period === "string" &&
+    /^\d{4}-\d{2}$/.test(c.period) &&
+    typeof c.amount === "number" &&
+    Number.isFinite(c.amount) &&
+    c.amount > 0 &&
+    (c.scope === "only" || c.scope === "onwards")
+  );
+};
+
+const CHANGES_KEY = "lazy-ledger.pot-changes";
+
+/** Month-by-month pot changes, synced via user_settings. */
+export function usePotChanges() {
+  const [changes, setChanges] = useState<PotChange[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(CHANGES_KEY) ?? "[]");
+      return Array.isArray(v) ? v.filter(isChange) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    let alive = true;
+    void supabase
+      .from("user_settings")
+      .select("pot_changes")
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive || error || !Array.isArray(data?.pot_changes)) return;
+        const next = data.pot_changes.filter(isChange);
+        setChanges(next);
+        try {
+          localStorage.setItem(CHANGES_KEY, JSON.stringify(next));
+        } catch {
+          // Private mode: the database copy still works.
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = useCallback(async (next: PotChange[]) => {
+    setChanges(next);
+    try {
+      localStorage.setItem(CHANGES_KEY, JSON.stringify(next));
+    } catch {
+      // Private mode: the database copy still works.
+    }
+    const { data: session } = await supabase.auth.getSession();
+    const userId = session.session?.user.id;
+    if (!userId) return;
+    const { error } = await supabase
+      .from("user_settings")
+      .upsert({ user_id: userId, pot_changes: next, updated_at: new Date().toISOString() });
+    if (error) throw error;
+  }, []);
+
+  return [changes, save] as const;
+}
