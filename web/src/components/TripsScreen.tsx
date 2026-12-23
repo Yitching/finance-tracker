@@ -1,3 +1,4 @@
+import { whyFailed } from "../lib/net";
 import { useEffect, useMemo, useState } from "react";
 import { dateValue, money, moneyWhole } from "../lib/money";
 import { tripDates, tripStats, type Trip, type TripDraft } from "../lib/trips";
@@ -35,15 +36,19 @@ export function TripsScreen({
   onUpdateExpense: (id: string, patch: ExpensePatch) => void;
 }) {
   const [editing, setEditing] = useState<TripDraft | null>(null);
+  // A trip missing here hasn't loaded: its spending is unknown, not $0.
+  const [failed, setFailed] = useState<string[]>([]);
   const [all, setAll] = useState<Record<string, Expense[]>>({});
   const trip = trips.find((t) => t.id === openTripId) ?? null;
 
   // Every trip's expenses, for the totals on the list and the open trip's page.
   useEffect(() => {
     let alive = true;
-    void Promise.all(trips.map(async (t) => [t.id, await loadExpenses(t.id).catch(() => [])] as const)).then(
-      (pairs) => alive && setAll(Object.fromEntries(pairs)),
-    );
+    void Promise.all(trips.map(async (t) => [t.id, await loadExpenses(t.id).catch(() => null)] as const)).then((pairs) => {
+      if (!alive) return;
+      setFailed(pairs.filter(([, rows]) => !rows).map(([id]) => id));
+      setAll((old) => ({ ...old, ...Object.fromEntries(pairs.filter(([, rows]) => rows)) }) as Record<string, Expense[]>);
+    });
     return () => {
       alive = false;
     };
@@ -72,11 +77,18 @@ export function TripsScreen({
     );
   }
 
+  if (trip && !all[trip.id]) {
+    return (
+      <p className="rounded-3xl bg-card px-4 py-6 text-center text-ink-soft">
+        {failed.includes(trip.id) ? `Couldn't load ${trip.name}. It'll show once there's a connection.` : "Loading…"}
+      </p>
+    );
+  }
   if (trip) {
     return (
       <TripPage
         trip={trip}
-        expenses={all[trip.id] ?? []}
+        expenses={all[trip.id]}
         onEdit={() => setEditing({ ...trip })}
         onDeleteExpense={onDeleteExpense}
         onUpdateExpense={onUpdateExpense}
@@ -120,7 +132,7 @@ export function TripsScreen({
                     </span>
                   </span>
                   <span className="shrink-0 text-right">
-                    <span className="block font-bold tabular-nums">{money(s.spent)}</span>
+                    <span className="block font-bold tabular-nums">{all[t.id] ? money(s.spent) : "–"}</span>
                     {t.budget !== null && (
                       <span className="block text-xs text-ink-faint tabular-nums">of {moneyWhole(t.budget)}</span>
                     )}
@@ -264,8 +276,8 @@ function TripEditor({
     setError(null);
     try {
       await onSave({ ...d, name: d.name.trim(), budget: budget === null ? null : Math.round(budget * 100) / 100 });
-    } catch {
-      setError("Couldn't save that. Has the latest database migration been pushed?");
+    } catch (e) {
+      setError(`${whyFailed(e)} Your trip wasn't saved, so try again in a bit.`);
       setBusy(false);
     }
   }

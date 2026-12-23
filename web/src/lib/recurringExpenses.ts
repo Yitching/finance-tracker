@@ -1,4 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from "react";
+import { readCopy, writeCopy } from "./ledgerCache";
+import { must } from "./net";
 import { supabase } from "./supabase";
 import { dateValue, onDay } from "./money";
 import { nameKey, type RecurringCandidate } from "./recurring";
@@ -175,16 +177,19 @@ export async function linkExpenses(ruleId: string, rows: { id: string; day: stri
 const toRule = (r: RecurringExpense): RecurringExpense => ({ ...r, amount: Number(r.amount) });
 
 /** Your recurring expenses: load, save, delete, and catch up on what's due. */
-export function useRecurringExpenses() {
-  const [rules, setRules] = useState<RecurringExpense[]>([]);
+export function useRecurringExpenses(userId: string) {
+  const [rules, setRules] = useState<RecurringExpense[]>(() => readCopy<RecurringExpense[]>(userId, "recurring") ?? []);
   const [loaded, setLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("recurring_expenses").select("*").order("created_at");
-    if (!error && data) setRules(data.map(toRule));
+    if (!error && data) {
+      setRules(data.map(toRule));
+      writeCopy(userId, data.map(toRule), "recurring");
+    }
     setLoaded(true); // also when the migration isn't pushed yet: just no recurring expenses
     return error ? [] : (data ?? []).map(toRule);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     void load();
@@ -196,8 +201,7 @@ export function useRecurringExpenses() {
       const query = id
         ? supabase.from("recurring_expenses").update(fields).eq("id", id)
         : supabase.from("recurring_expenses").insert(fields);
-      const { data, error } = await query.select().single();
-      if (error) throw error;
+      const data = await must(query.select().single());
       await load();
       return toRule(data as RecurringExpense);
     },
@@ -207,10 +211,15 @@ export function useRecurringExpenses() {
   const remove = useCallback(
     async (id: string) => {
       setRules((rs) => rs.filter((r) => r.id !== id));
-      const { error } = await supabase.from("recurring_expenses").delete().eq("id", id);
-      if (error) throw error;
+      try {
+        await must(supabase.from("recurring_expenses").delete().eq("id", id));
+      } catch (e) {
+        setRules(readCopy<RecurringExpense[]>(userId, "recurring") ?? []); // put it back
+        void load();
+        throw e;
+      }
     },
-    [],
+    [load, userId],
   );
 
   /**

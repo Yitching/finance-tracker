@@ -19,7 +19,7 @@ export function CategoryColours({
 
   function save(next: Record<string, PaletteColour>) {
     setError(null);
-    onChange(next).catch(() => setError("Saved on this phone, but couldn't sync it. Has the latest database migration been pushed?"));
+    onChange(next).catch(() => setError("Saved on this phone, but couldn't sync it."));
   }
 
   function pick(category: string, colour: PaletteColour) {

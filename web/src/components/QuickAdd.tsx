@@ -20,9 +20,12 @@ const SpeechRecognition: SpeechRecCtor | undefined =
   (window as unknown as { webkitSpeechRecognition?: SpeechRecCtor }).webkitSpeechRecognition;
 
 type Props = {
-  onSubmit: (text: string) => Promise<void>;
+  /** Text to put back in the box, e.g. an entry to fix. `n` changes each time. */
+  draft: { text: string; n: number } | null;
+  /** False = not logged: the text goes back in the box. */
+  onSubmit: (text: string) => Promise<boolean>;
   /** Log a remembered item straight away, no AI. */
-  onRemembered: (item: string, amount: number, category: string) => Promise<void>;
+  onRemembered: (item: string, amount: number, category: string) => Promise<boolean>;
   onPhoto: (file: File) => Promise<void>;
   onStatement: (file: File) => Promise<void>;
   memory: Remembered[];
@@ -46,8 +49,8 @@ function matchMemory(text: string, memory: Remembered[]) {
   return memory.find((m) => m.item_key === q) ?? memory.find((m) => m.item_key.startsWith(q)) ?? null;
 }
 
-export function QuickAdd({ onSubmit, onRemembered, onPhoto, onStatement, memory, busy, day, onDayChange, trip }: Props) {
-  const [text, setText] = useState("");
+export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, memory, busy, day, onDayChange, trip }: Props) {
+  const [text, setText] = useState(draft?.text ?? "");
   const [listening, setListening] = useState(false);
   // An amount you've edited, tied to the item it was edited for.
   const [edited, setEdited] = useState<{ key: string; value: string } | null>(null);
@@ -68,6 +71,12 @@ export function QuickAdd({ onSubmit, onRemembered, onPhoto, onStatement, memory,
     inputRef.current?.focus();
   }, []);
 
+  const [seen, setSeen] = useState(draft?.n);
+  if (draft && draft.n !== seen) {
+    setSeen(draft.n);
+    setText(draft.text);
+  }
+
   async function submit(value = text) {
     const v = value.trim();
     if (!v || busy) return;
@@ -76,10 +85,10 @@ export function QuickAdd({ onSubmit, onRemembered, onPhoto, onStatement, memory,
       if (!Number.isFinite(n) || n <= 0) return;
       setText("");
       setEdited(null);
-      await onRemembered(match.display_name, n, match.category);
+      if (!(await onRemembered(match.display_name, n, match.category))) setText((t) => t || v);
     } else {
       setText("");
-      await onSubmit(v);
+      if (!(await onSubmit(v))) setText((t) => t || v); // unless you've started another
     }
     inputRef.current?.focus();
   }

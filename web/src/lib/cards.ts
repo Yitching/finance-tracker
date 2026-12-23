@@ -1,4 +1,5 @@
 import { createContext, useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import { CATEGORIES, type Expense } from "./types";
 
@@ -97,7 +98,7 @@ export function useCardSettings() {
       .select("card_rewards")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("card_rewards")) return; // e.g. migration not pushed yet: keep the cached value
         const next = sanitize(data?.card_rewards);
         if (!next) return;
         setSettings(next);
@@ -112,13 +113,7 @@ export function useCardSettings() {
     const clean = { cards: next.cards.filter(isCard), mileValue: next.mileValue };
     setSettings(clean);
     cache(clean);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, card_rewards: clean, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("card_rewards", clean);
   }, []);
 
   return [settings, save] as const;

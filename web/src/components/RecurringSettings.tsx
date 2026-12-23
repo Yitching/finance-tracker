@@ -1,3 +1,4 @@
+import { whyFailed } from "../lib/net";
 import { useState } from "react";
 import { dateValue, money, onDay } from "../lib/money";
 import {
@@ -70,8 +71,8 @@ export function RecurringSettings({
     try {
       await onSave({ ...editing, item: editing.item.trim(), amount: Math.round(amount * 100) / 100 });
       setEditing(null);
-    } catch {
-      setError("Couldn't save that. Has the latest database migration been pushed?");
+    } catch (e) {
+      setError(`${whyFailed(e)} That wasn't saved, so try again in a bit.`);
     } finally {
       setBusy(false);
     }

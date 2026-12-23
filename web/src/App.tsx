@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Session } from "@supabase/supabase-js";
-import { supabase } from "./lib/supabase";
-import { useLedger } from "./lib/useLedger";
+import { savedUserId, supabase } from "./lib/supabase";
+import { useLedger, type Sent } from "./lib/useLedger";
+import { forgetCopies } from "./lib/ledgerCache";
+import { isOffline, serverMessage, whyFailed } from "./lib/net";
+import { keepSettingsSynced } from "./lib/saveSetting";
+import { entryLabel, type OutboxEntry } from "./lib/outbox";
+import { LoadNotice, WaitingList } from "./components/SyncNotice";
 import { findDuplicates } from "./lib/duplicates";
 import { shrinkPhoto } from "./lib/image";
 import { dateValue, dayLabel, money, moneyWhole, onDay, startOfDay, startOfWeek } from "./lib/money";
-import { type Expense, type PendingExpense, type Remembered } from "./lib/types";
+import { type Expense, type ExpensePatch, type PendingExpense, type Remembered } from "./lib/types";
 import { Login } from "./components/Login";
 import { QuickAdd } from "./components/QuickAdd";
 import { Chips } from "./components/Chips";
@@ -45,27 +49,61 @@ import { activeTrip, tripStats, TripsContext, useTrips } from "./lib/trips";
 import { DEFAULT_LAYOUT, moveSection, sectionLabel, toggleSection, useHomeLayout, type HomeLayout, type HomeSectionId } from "./lib/homeLayout";
 
 export default function App() {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // From this phone's saved sign-in, so the app opens at once, with or without a connection.
+  const [userId, setUserId] = useState(savedUserId);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") forgetCopies();
+      // No session can just mean it couldn't be renewed offline. You're signed out once the saved one is gone.
+      setUserId(session?.user.id ?? savedUserId());
+    });
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (session === undefined) return null; // brief, avoids a login flash
-  return session ? <Home /> : <Login />;
+  return userId ? <Home key={userId} userId={userId} /> : <Login />;
 }
 
-type Toast = { text: string; undo?: () => void };
+type Toast = { text: string; undo?: () => void; retry?: () => void };
+/** "How much was X?", with the day and trip X was logged for. */
+type Ask = { item: string; day: string | null; trip?: string | null };
 type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "pots";
 
-function Home() {
+/** Unanswered price questions survive closing the app, or the item would be lost. */
+function useAskQueue(userId: string) {
+  const key = `ask-price:${userId}`;
+  const [queue, setQueue] = useState<Ask[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]") as unknown;
+      return Array.isArray(saved) ? saved.filter((a) => typeof a?.item === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(queue));
+    } catch {
+      // Private mode: they last until the app closes.
+    }
+  }, [key, queue]);
+  return [queue, setQueue] as const;
+}
+
+function Home({ userId }: { userId: string }) {
   const {
     expenses,
     pending,
     memory,
     loading,
+    fresh,
+    problem,
+    asOf,
+    since,
+    waiting,
+    flush,
+    discard,
+    requeue,
     addText,
     addReceipt,
     addStatement,
@@ -78,14 +116,16 @@ function Home() {
     update,
     setStatus,
     refresh,
-  } = useLedger();
+  } = useLedger(userId, handleSent);
+  useEffect(() => keepSettingsSynced(userId), [userId]);
   const [view, setView] = useState<View>("home");
   const [busy, setBusy] = useState(false);
+  // Text put back in the box to fix: an entry that found nothing, or one you tapped in the waiting list.
+  const [draft, setDraft] = useState<{ text: string; n: number } | null>(null);
   // Quick add, opened from the + button on tabs other than Home (where it's always there).
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
-  // Each "how much was X?" remembers which day X was logged for.
-  const [askQueue, setAskQueue] = useState<{ item: string; day: string | null }[]>([]);
+  const [askQueue, setAskQueue] = useAskQueue(userId);
   // The day new entries go on ("YYYY-MM-DD"); null = today. Stays until you clear it, for backfilling.
   const [day, setDay] = useState<string | null>(null);
   const [statementDay, setStatementDay] = useStatementDay();
@@ -97,18 +137,25 @@ function Home() {
   const [potChanges, setPotChanges] = usePotChanges();
   const [cardSettings, setCardSettings] = useCardSettings();
   const [categoryColours, setCategoryColours] = useCategoryColours();
-  const recurringApi = useRecurringExpenses();
+  const recurringApi = useRecurringExpenses(userId);
   // Trips: travel spending kept out of the month. While one is on, quick add logs into it
   // (the ✈️ switch above the input turns that off for a home bill).
-  const tripsApi = useTrips();
+  const tripsApi = useTrips(userId);
   const currentTrip = useMemo(() => activeTrip(tripsApi.trips), [tripsApi.trips]);
   const [tripOn, setTripOn] = useState(true);
   const logTrip = currentTrip && tripOn ? currentTrip : null;
   const [openTripId, setOpenTripId] = useState<string | null>(null);
-  const [currentTripExpenses, setCurrentTripExpenses] = useState<Expense[]>([]);
+  // null = not loaded, so its spending isn't known (which is not the same as $0).
+  const [currentTripExpenses, setCurrentTripExpenses] = useState<Expense[] | null>(null);
   useEffect(() => {
     if (!currentTrip) return;
-    void getTripExpenses(currentTrip.id).then(setCurrentTripExpenses).catch(() => {});
+    let alive = true;
+    void getTripExpenses(currentTrip.id)
+      .then((rows) => alive && setCurrentTripExpenses(rows))
+      .catch(() => alive && setCurrentTripExpenses(null));
+    return () => {
+      alive = false;
+    };
   }, [currentTrip, getTripExpenses, expenses]);
   const [homeLayout, setHomeLayout] = useHomeLayout();
   // Arranging Home in place: each section gets ▲ ▼ and Hide / Show, on the real screen.
@@ -136,7 +183,10 @@ function Home() {
   const isCurrent = period.key === periodContaining(statementDay, periodEnds).key;
   // Covers this period and the one before, for the comparison.
   const [historyExpenses, setHistoryExpenses] = useState<Expense[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
+  // Which period those rows are for, and whether the last try failed.
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyTry, setHistoryTry] = useState(0);
   const [insightExpenses, setInsightExpenses] = useState<Expense[]>([]);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -194,19 +244,41 @@ function Home() {
   function showToast(t: Toast) {
     window.clearTimeout(toastTimer.current);
     setToast(t);
-    toastTimer.current = window.setTimeout(() => setToast(null), 5000);
+    toastTimer.current = window.setTimeout(() => setToast(null), t.retry ? 9000 : 5000);
+  }
+
+  /** Save something, then say so. If it fails, say what's still true and offer to try again. */
+  function attempt(save: () => Promise<void>, ifNot: string, then?: () => void) {
+    void save().then(then, (e: unknown) => {
+      feedback("error");
+      showToast({ text: `${whyFailed(e)} ${ifNot}`, retry: () => attempt(save, ifNot, then) });
+    });
   }
 
   useEffect(() => {
     if (view !== "spending") return;
     // Local-time boundaries: an expense at 2am SGT on the 1st belongs to the 1st.
-    setHistoryLoading(true);
-    void getConfirmedRange(previous.from.toISOString(), period.to.toISOString())
-      .then(setHistoryExpenses)
-      .catch(() => showToast({ text: "Couldn't load that period" }))
-      .finally(() => setHistoryLoading(false));
+    let alive = true; // a slow answer for a period you've left mustn't replace this one
+    setHistoryFailed(false);
+    const done = (rows: Expense[]) => {
+      setHistoryExpenses(rows);
+      setHistoryFor(period.key);
+    };
+    getConfirmedRange(previous.from.toISOString(), period.to.toISOString())
+      .then((rows) => alive && done(rows))
+      .catch(() => {
+        if (!alive) return;
+        // Recent months are also in Home's copy; the notice at the top says how old that is.
+        if (since && previous.from.getTime() >= new Date(since).getTime()) {
+          done(expenses.filter((e) => new Date(e.spent_at) >= previous.from && new Date(e.spent_at) < period.to));
+        } else setHistoryFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
     // `expenses` is a dependency so edits and new entries show up here too.
-  }, [view, period, previous, getConfirmedRange, expenses]);
+  }, [view, period, previous, getConfirmedRange, expenses, since, historyTry]);
+  const historyReady = historyFor === period.key;
 
   // A year of history: Insights, and the Bills radar that also feeds Home and the calendar.
   // Loads once at start, then again whenever Insights opens.
@@ -216,7 +288,10 @@ function Home() {
     yearLoaded.current = true;
     setInsightsLoading(true);
     const from = new Date(Date.now() - 370 * 86_400_000).toISOString();
-    void getConfirmedRange(from).then(setInsightExpenses).catch(() => setInsightExpenses(expenses)).finally(() => setInsightsLoading(false));
+    void getConfirmedRange(from).then(setInsightExpenses).catch(() => {
+      yearLoaded.current = false; // try again when the ledger next loads
+      setInsightExpenses((old) => (old.length ? old : expenses));
+    }).finally(() => setInsightsLoading(false));
   }, [view, getConfirmedRange, expenses]);
 
   const periodExpenses = useMemo(
@@ -278,7 +353,8 @@ function Home() {
 
   // Once a plan's period has ended, fix its final overspend (or drop it if it ended under budget).
   useEffect(() => {
-    if (loading) return;
+    // Only from freshly loaded numbers: an empty list would look like no overspend and drop the plan.
+    if (!fresh) return;
     const ended = recoveryPlans.filter((p) => p.amount === null && p.period < homePeriod.key);
     if (!ended.length) return;
     const next = recoveryPlans
@@ -286,7 +362,7 @@ function Home() {
       .filter((p) => p.amount === null || p.amount > 0);
     void setRecoveryPlans(next).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute when plans, periods or the ledger change
-  }, [loading, recoveryPlans, homePeriod, expenses]);
+  }, [fresh, recoveryPlans, homePeriod, expenses]);
 
   // "Statement's out": end the current period today; the next one starts now.
   async function endPeriodEarly() {
@@ -294,9 +370,9 @@ function Home() {
     const ended = homePeriod;
     try {
       await setPeriodEnds({ ...before, [ended.key]: dateValue() });
-    } catch {
+    } catch (e) {
       feedback("error");
-      showToast({ text: "Couldn't start a new budget. Has the latest database migration been pushed?" });
+      showToast({ text: `${whyFailed(e)} The new budget wasn't started.` });
       return;
     }
     setPeriodKey(null);
@@ -389,14 +465,14 @@ function Home() {
   // Bloop when a spending pot tips over budget (not for pots that were already over when the app opened).
   const overPots = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (loading) return;
+    if (!fresh) return;
     const over = new Set(
       homePots.filter((p) => p.kind === "spend" && (homeSpentByCategory[p.category ?? ""] ?? 0) > p.amount).map((p) => p.id),
     );
     const before = overPots.current;
     overPots.current = over;
     if (before && [...over].some((id) => !before.has(id))) feedback("overflow");
-  }, [loading, homePots, homeSpentByCategory]);
+  }, [fresh, homePots, homeSpentByCategory]);
 
   const sources = useMemo(() => [...new Set(historyExpenses.map((e) => e.source).filter(Boolean))].sort(), [historyExpenses]);
   const filteredHistory = useMemo(() => historyExpenses.filter((e) => {
@@ -432,10 +508,10 @@ function Home() {
   // due ones are added and new bank charges for tracked ones are labelled straight away.
   // Settles quickly: a second pass finds nothing new to add or label.
   useEffect(() => {
-    if (loading) return;
-    void runCatchUp();
+    if (!fresh || problem) return;
+    void runCatchUp().catch(() => {}); // runs again on the next reload
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runCatchUp reads the latest state
-  }, [loading, expenses]);
+  }, [fresh, problem, expenses]);
 
   /**
    * "Repeat monthly" from the expense editor: adds future ones starting after this one, and
@@ -470,22 +546,11 @@ function Home() {
           past > 0 ? ` · ${past} past one${past === 1 ? "" : "s"} labelled` : ""
         }`,
         // Deleting the recurring expense unlinks everything it labelled (on delete set null).
-        undo: () => void recurringApi.remove(rule.id).then(refresh),
+        undo: () => attempt(async () => void (await recurringApi.remove(rule.id).then(refresh)), `${e.item} still repeats.`),
       });
-    } catch {
+    } catch (err) {
       feedback("error");
-      showToast({ text: "Couldn't set that up. Has the latest database migration been pushed?" });
-    }
-  }
-
-  /** While a trip is on (and its switch is on), file new entries under it. Returns the toast suffix. */
-  async function fileToTrip(ids: string[]) {
-    if (!logTrip || !ids.length) return "";
-    try {
-      await assignTrip(ids, logTrip.id);
-      return ` to ${logTrip.emoji} ${logTrip.name}`;
-    } catch {
-      return "";
+      showToast({ text: `${whyFailed(err)} ${e.item} wasn't set to repeat.` });
     }
   }
 
@@ -501,42 +566,89 @@ function Home() {
     return `${rows.length} items · ${money(rows.reduce((s, r) => s + (r.amount ?? 0), 0))}`;
   }
 
-  async function handleText(text: string) {
+  const toTrip = (id?: string | null) => {
+    const t = id && tripsApi.trips.find((x) => x.id === id);
+    return t ? ` to ${t.emoji} ${t.name}` : "";
+  };
+  const undoAdd = (rows: Expense[]) => () =>
+    attempt(() => remove(rows.map((r) => r.id)), `${describe(rows)} is still there.`);
+
+  /** It's on this phone, waiting. Never "Added": the server doesn't have it yet. */
+  function sayKept() {
+    feedback("log");
+    showToast({
+      text: isOffline()
+        ? "You're offline. Kept on this phone, and added when you're back online."
+        : "Couldn't add it yet. It's kept on this phone and will be tried again.",
+    });
+  }
+
+  /** After entries that were waiting have gone through. */
+  function handleSent(sent: Sent[]) {
+    const rows = sent.flatMap((s) => s.saved);
+    const missing = sent.flatMap((s) =>
+      s.missingPrice.map((item) => ({ item, day: dateValue(new Date(s.entry.spentAt ?? s.entry.at)), trip: s.entry.trip })),
+    );
+    if (missing.length) setAskQueue((q) => [...q, ...missing]);
+    if (rows.length) showToast({ text: `Added what was waiting: ${describe(rows)}`, undo: undoAdd(rows) });
+  }
+
+  /** False = nothing was logged, so the text goes back in the box. */
+  async function handleText(text: string): Promise<boolean> {
     setBusy(true);
     try {
-      const { saved, missingPrice } = await addText(text, spentAt(day));
+      const trip = logTrip?.id ?? null;
+      const sent = await addText(text, spentAt(day), trip);
+      if (!sent) {
+        sayKept();
+        return true;
+      }
+      const { saved, missingPrice } = sent;
       if (saved.length) {
-        const ids = saved.map((r) => r.id);
-        const where = await fileToTrip(ids);
         feedback("log");
-        showToast({ text: `Added ${describe(saved)}${forDay(day)}${where}`, undo: () => void remove(ids) });
+        showToast({ text: `Added ${describe(saved)}${forDay(day)}${toTrip(trip)}`, undo: undoAdd(saved) });
       }
-      if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day }))]);
-      if (!saved.length && !missingPrice.length) {
-        feedback("error");
-        showToast({ text: "Hmm, didn't catch any purchase there 🤔" });
-      }
-    } catch {
+      if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day, trip }))]);
+      if (saved.length || missingPrice.length) return true;
       feedback("error");
-      showToast({ text: "Couldn't reach the AI. Check your connection?" });
+      showToast({ text: "Hmm, didn't catch any purchase there 🤔" });
+      return false;
+    } catch (e) {
+      feedback("error");
+      showToast({ text: e instanceof Error ? e.message : "Couldn't save that" });
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleChip(m: Remembered) {
-    feedback("log");
-    const row = await addDirect(m.display_name, m.last_amount, m.category, "chip", spentAt(day));
-    const where = await fileToTrip([row.id]);
-    showToast({ text: `Added ${describe([row])}${forDay(day)}${where}`, undo: () => void remove([row.id]) });
+  /** Log an item whose price is known. */
+  async function logItem(
+    entry: { item: string; amount: number; category: string; source: string },
+    on: string | null,
+    trip: string | null,
+    hint = "",
+  ): Promise<boolean> {
+    try {
+      const sent = await addDirect({ ...entry, spentAt: spentAt(on), trip });
+      if (!sent) sayKept();
+      else {
+        feedback("log");
+        showToast({ text: `Added ${describe(sent.saved)}${forDay(on)}${toTrip(trip)}${hint}`, undo: undoAdd(sent.saved) });
+      }
+      return true;
+    } catch {
+      feedback("error");
+      showToast({ text: `Couldn't save ${entry.item} ${money(entry.amount)}. It wasn't added.` });
+      return false;
+    }
   }
 
-  async function handleRemembered(item: string, amount: number, category: string) {
-    const row = await addDirect(item, amount, category, "memory", spentAt(day));
-    const where = await fileToTrip([row.id]);
-    feedback("log");
-    showToast({ text: `Added ${describe([row])}${forDay(day)}${where}`, undo: () => void remove([row.id]) });
-  }
+  const handleChip = (m: Remembered) =>
+    logItem({ item: m.display_name, amount: m.last_amount, category: m.category, source: "chip" }, day, logTrip?.id ?? null);
+
+  const handleRemembered = (item: string, amount: number, category: string) =>
+    logItem({ item, amount, category, source: "memory" }, day, logTrip?.id ?? null);
 
   // Receipt items go to the Inbox to check, since a photo can be misread.
   async function handlePhoto(file: File) {
@@ -544,11 +656,10 @@ function Home() {
     try {
       const { saved, store, notReceipt } = await addReceipt(await shrinkPhoto(file));
       if (saved.length) {
-        const ids = saved.map((r) => r.id);
-        await fileToTrip(ids);
+        const missed = logTrip ? await assignTrip(saved.map((r) => r.id), logTrip.id).then(() => false, () => true) : false;
         showToast({
-          text: `🧾 ${store ? `${store}: ` : ""}${describe(saved)} to check`,
-          undo: () => void remove(ids),
+          text: `🧾 ${store ? `${store}: ` : ""}${describe(saved)} to check${missed ? `. Couldn't file under ${logTrip?.name}.` : ""}`,
+          undo: undoAdd(saved),
         });
         open("inbox");
       } else {
@@ -558,7 +669,11 @@ function Home() {
       }
     } catch {
       feedback("error");
-      showToast({ text: "Couldn't read the receipt. Try a clearer photo?" });
+      showToast({
+        text: isOffline()
+          ? "You're offline. Receipts need a connection, so keep the photo and add it later."
+          : "Couldn't read the receipt. Try again, or a clearer photo?",
+      });
     } finally {
       setBusy(false);
     }
@@ -578,7 +693,11 @@ function Home() {
       showToast({ text: `Statement: ${result.inserted} new rows${result.skipped ? ` · ${result.skipped} already imported` : ""} to check` });
       if (result.inserted) open("inbox");
     } catch (e) {
-      showToast({ text: e instanceof Error ? e.message : "Couldn't read that statement" });
+      showToast({
+        text: isOffline()
+          ? "You're offline. Statements need a connection."
+          : ((await serverMessage(e)) ?? "Couldn't read that statement"),
+      });
     } finally {
       setBusy(false);
     }
@@ -602,41 +721,58 @@ function Home() {
       a.download = `lazy-ledger-${allHistory ? "all-history" : `${period.key}${statementDay ? "-bill" : ""}`}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-    } catch {
-      showToast({ text: "Couldn't export expenses" });
+    } catch (e) {
+      showToast({ text: `${whyFailed(e)} Nothing was exported.` });
     }
   }
 
-  async function handleAskedPrice(ask: { item: string; day: string | null }, amount: number) {
-    setAskQueue((q) => q.slice(1));
-    const row = await addDirect(ask.item, amount, "Others", "manual", spentAt(ask.day));
-    const where = await fileToTrip([row.id]);
-    feedback("log");
-    showToast({
-      text: `Added ${describe([row])}${forDay(ask.day)}${where} · tap it to set a category`,
-      undo: () => void remove([row.id]),
-    });
+  async function handleAskedPrice(ask: Ask, amount: number) {
+    const ok = await logItem(
+      { item: ask.item, amount, category: "Others", source: "manual" },
+      ask.day,
+      ask.trip ?? null,
+      " · tap it to set a category",
+    );
+    if (ok) setAskQueue((q) => q.filter((a) => a !== ask));
   }
 
+  /** Bring deleted rows back. */
+  const undoRemove = (rows: PendingExpense[]) => () =>
+    attempt(() => restore(rows), `${describe(rows)} is still deleted.`);
+
+  // The row leaves the screen at once; the message waits for the server, and a failure puts it back.
   function handleDelete(e: Expense) {
     feedback("delete");
-    void remove([e.id]);
-    showToast({ text: `Deleted ${e.item}`, undo: () => void restore([e]) });
+    attempt(
+      () => remove([e.id]),
+      `${e.item} wasn't deleted.`,
+      () => showToast({ text: `Deleted ${e.item}`, undo: undoRemove([e]) }),
+    );
+  }
+
+  function handleUpdate(id: string, patch: ExpensePatch) {
+    const name = [...expenses, ...historyExpenses, ...pending].find((e) => e.id === id)?.item;
+    attempt(() => update(id, patch), `Your change${name ? ` to ${name}` : ""} wasn't saved.`);
   }
 
   const duplicates = useMemo(() => findDuplicates(pending, expenses), [pending, expenses]);
 
+  const undoKeep = (ids: string[]) => () => attempt(() => setStatus(ids, "pending"), "They're still kept.");
+
   function handleKeep(e: PendingExpense, amount?: number) {
-    void setStatus([e.id], "confirmed", amount);
-    showToast({
-      text: `Kept ${describe([{ ...e, amount: amount ?? e.amount }])}`,
-      undo: () => void setStatus([e.id], "pending"),
-    });
+    attempt(
+      () => setStatus([e.id], "confirmed", amount),
+      `${e.item} is still in your Inbox.`,
+      () => showToast({ text: `Kept ${describe([{ ...e, amount: amount ?? e.amount }])}`, undo: undoKeep([e.id]) }),
+    );
   }
 
   function handleToss(e: PendingExpense) {
-    void remove([e.id]);
-    showToast({ text: `Tossed ${describe([e])}`, undo: () => void restore([e]) });
+    attempt(
+      () => remove([e.id]),
+      `${e.item} is still in your Inbox.`,
+      () => showToast({ text: `Tossed ${describe([e])}`, undo: undoRemove([e]) }),
+    );
   }
 
   // Likely duplicates and charges with no amount stay behind for a manual call.
@@ -644,13 +780,13 @@ function Home() {
     const keep = pending.filter((e) => !duplicates.has(e.id) && e.amount !== null);
     if (!keep.length) return;
     const ids = keep.map((e) => e.id);
-    void setStatus(ids, "confirmed");
     feedback("keep");
     const skipped = pending.length - keep.length;
-    showToast({
-      text: `Kept ${describe(keep)}${skipped ? ` · ${skipped} left to check` : ""}`,
-      undo: () => void setStatus(ids, "pending"),
-    });
+    attempt(
+      () => setStatus(ids, "confirmed"),
+      "Check your Inbox: some may still be there.",
+      () => showToast({ text: `Kept ${describe(keep)}${skipped ? ` · ${skipped} left to check` : ""}`, undo: undoKeep(ids) }),
+    );
   }
 
   // Gentle, unbreakable consistency signal: days logged this week (Mon–Sun).
@@ -673,14 +809,27 @@ function Home() {
   }, []);
 
   const toastBar = toast && (
-    <div className="flex items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-bg shadow-lg">
-      <span className="min-w-0 flex-1 truncate">{toast.text}</span>
+    <div role="status" className="flex items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-bg shadow-lg">
+      <span className="line-clamp-4 min-w-0 flex-1 break-words">{toast.text}</span>
+      {toast.retry && (
+        <button
+          onClick={() => {
+            const again = toast.retry;
+            setToast(null);
+            again?.();
+          }}
+          className="shrink-0 font-semibold text-accent-soft"
+        >
+          Try again
+        </button>
+      )}
       {toast.undo && (
         <button
           onClick={() => {
+            const undo = toast.undo;
             feedback("undo");
-            toast.undo?.();
             setToast(null);
+            undo?.();
           }}
           className="font-semibold text-accent-soft"
         >
@@ -701,8 +850,9 @@ function Home() {
   /** `after` runs once something has been logged: the other tabs close quick add then. */
   const quickAdd = (after?: () => void) => (
     <QuickAdd
-      onSubmit={(text) => handleText(text).then(after)}
-      onRemembered={(item, amount, category) => handleRemembered(item, amount, category).then(after)}
+      draft={draft}
+      onSubmit={(text) => handleText(text).then((ok) => (ok && after?.(), ok))}
+      onRemembered={(item, amount, category) => handleRemembered(item, amount, category).then((ok) => (ok && after?.(), ok))}
       onPhoto={(file) => handlePhoto(file).then(after)}
       onStatement={(file) => handleStatement(file).then(after)}
       memory={memory}
@@ -711,6 +861,32 @@ function Home() {
       onDayChange={setDay}
       trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
     />
+  );
+
+  // Nothing has ever loaded on this phone: show no totals rather than $0.
+  const unknown = asOf === null && problem !== null;
+  const notices = (
+    <>
+      <LoadNotice problem={problem} asOf={asOf} onTry={() => Promise.all([refresh(), flush()])} />
+      <WaitingList
+        entries={waiting}
+        offline={problem === "offline"}
+        onSend={() => flush(true)}
+        onEdit={(e: OutboxEntry) => {
+          // Back into the box, on the day it was for, to fix and send again.
+          discard(e.id);
+          const on = dateValue(new Date(e.spentAt ?? e.at));
+          setDay(on === dateValue() ? null : on);
+          setDraft({ text: entryLabel(e).replace(" $", " "), n: Date.now() });
+          if (view !== "home") setAdding(true);
+        }}
+        onRemove={(e: OutboxEntry) => {
+          discard(e.id);
+          setDraft(null);
+          showToast({ text: `Removed ${entryLabel(e)}`, undo: () => requeue(e) });
+        }}
+      />
+    </>
   );
 
   // Home only lists today and yesterday; the full history lives in Spending.
@@ -762,14 +938,18 @@ function Home() {
             onSettings={() => open("settings")}
           />
         )}
-        {view === "spending" ? (
+        {isTab(view) && (problem || waiting.length > 0) && <div className="space-y-3 px-4 pb-4">{notices}</div>}
+        {isTab(view) && unknown ? (
+          <div className="flex-1" />
+        ) : view === "spending" ? (
           <div className="flex flex-1 flex-col space-y-4 px-4 pb-28">
             <BudgetCard
               total={periodTotal}
               period={period}
               statementDay={statementDay}
               budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
-              loading={historyLoading && !historyExpenses.length}
+              loading={!historyReady}
+              failed={!historyReady && historyFailed}
               onPrevious={() => setPeriodKey(previous.key)}
               onNext={isCurrent ? null : () => setPeriodKey(shiftPeriod(period.key, 1, statementDay, periodEnds).key)}
             >
@@ -833,11 +1013,18 @@ function Home() {
               ))}
             </div>
 
-            {historyLoading && !historyExpenses.length ? (
+            {!historyReady && !historyFailed ? (
               <div className="h-32 animate-pulse rounded-3xl bg-card" />
+            ) : !historyReady ? (
+              <div className="rounded-3xl bg-card px-4 py-6 text-center">
+                <p className="text-ink-soft">Couldn't load {periodTitle(period, statementDay)}.</p>
+                <button onClick={() => setHistoryTry((n) => n + 1)} className="mt-2 px-3 py-2 font-bold text-accent">
+                  Try again
+                </button>
+              </div>
             ) : spendingView === "list" ? (
               visiblePeriodExpenses.length > 0 ? (
-                <RecentList expenses={visiblePeriodExpenses} onDelete={handleDelete} onUpdate={update} />
+                <RecentList expenses={visiblePeriodExpenses} onDelete={handleDelete} onUpdate={handleUpdate} />
               ) : (
                 <p className="rounded-3xl bg-card px-4 py-6 text-center text-ink-soft">
                   {hasFilters
@@ -853,7 +1040,7 @@ function Home() {
                 filtered={hasFilters}
                 bills={billsDue}
                 onDelete={handleDelete}
-                onUpdate={update}
+                onUpdate={handleUpdate}
               />
             ) : (
               <>
@@ -910,7 +1097,7 @@ function Home() {
               loadExpenses={getTripExpenses}
               reloadKey={expenses}
               onDeleteExpense={handleDelete}
-              onUpdateExpense={update}
+              onUpdateExpense={handleUpdate}
             />
           </div>
         ) : view === "pots" ? (
@@ -939,7 +1126,7 @@ function Home() {
               period={homePeriod}
               statementDay={statementDay}
               onManage={() => openSettings("cards")}
-              onAssign={(id, card) => void update(id, { card })}
+              onAssign={(id, card) => handleUpdate(id, { card })}
             />
           </div>
         ) : view === "inbox" ? (
@@ -949,7 +1136,7 @@ function Home() {
             onKeep={handleKeep}
             onToss={handleToss}
             onKeepAll={handleKeepAll}
-            onUpdate={(id, patch) => void update(id, patch)}
+            onUpdate={handleUpdate}
             onBack={goHome}
           />
         ) : (
@@ -1069,7 +1256,9 @@ function Home() {
         onAddToPot={(id, amount) => {
           const pot = pots.find((p) => p.id === id);
           feedback(pot && pot.saved < pot.amount && pot.saved + amount >= pot.amount ? "target" : "log");
-          void addToPot(id, amount);
+          void addToPot(id, amount).catch(() =>
+            showToast({ text: "Saved on this phone, but couldn't sync your pots" }),
+          );
         }}
         onManage={() => open("pots")}
       />
@@ -1084,7 +1273,7 @@ function Home() {
     ),
     recent:
       recent.length > 0 || expenses.length === 0 ? (
-        <RecentList expenses={recent} onDelete={handleDelete} onUpdate={update} limit={80} />
+        <RecentList expenses={recent} onDelete={handleDelete} onUpdate={handleUpdate} limit={80} />
       ) : null,
   };
 
@@ -1124,9 +1313,10 @@ function Home() {
           <div className="h-48 animate-pulse rounded-3xl bg-card" />
         ) : (
           <>
+            {notices}
             {/* Pinned: only shows when charges need checking. */}
             {pending.length > 0 && <InboxBanner pending={pending} onOpen={() => open("inbox")} />}
-            {currentTrip && !arranging && (() => {
+            {currentTrip && currentTripExpenses && !arranging && (() => {
               const s = tripStats(currentTrip, currentTripExpenses);
               const used = currentTrip.budget ? Math.min(1, s.spent / currentTrip.budget) : (s.dayOf ?? 0) / s.days;
               return (
@@ -1224,7 +1414,8 @@ function Home() {
               <>
                 {/* Everything else in your order, from Settings → Home layout. */}
                 {homeLayout.order
-                  .filter((id) => !homeLayout.hidden.includes(id))
+                  // With nothing loaded, every total would be a wrong $0. One-tap items still work.
+                  .filter((id) => !homeLayout.hidden.includes(id) && (!unknown || id === "chips"))
                   .map((id, i) => {
                     const section = homeSections[id];
                     return section ? (

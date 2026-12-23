@@ -100,7 +100,7 @@ export function CardsSettings({
       setMessage({ text: "Saved.", error: false });
       setOpenId(null);
     } catch {
-      setMessage({ text: "Couldn't save that. Has the latest database migration been pushed?", error: true });
+      setMessage({ text: "Couldn't save that. Try again?", error: true });
     }
   }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import type { PeriodKey } from "./period";
 
@@ -80,7 +81,7 @@ export function useRecoveryPlans() {
       .select("recovery_plans")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error || !Array.isArray(data?.recovery_plans)) return;
+        if (!alive || error || isNewerHere("recovery_plans") || !Array.isArray(data?.recovery_plans)) return;
         const next = data.recovery_plans.filter(isPlan);
         setPlans(next);
         try {
@@ -101,13 +102,7 @@ export function useRecoveryPlans() {
     } catch {
       // Private mode: the database copy still works.
     }
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, recovery_plans: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("recovery_plans", next);
   }, []);
 
   return [plans, save] as const;
@@ -157,7 +152,7 @@ export function useDailyTargets() {
       .select("daily_targets")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error || !data?.daily_targets) return;
+        if (!alive || error || isNewerHere("daily_targets") || !data?.daily_targets) return;
         const next = cleanTargets(data.daily_targets);
         setTargets(next);
         try {
@@ -178,13 +173,7 @@ export function useDailyTargets() {
     } catch {
       // Private mode: the database copy still works.
     }
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, daily_targets: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("daily_targets", next);
   }, []);
 
   return [targets, save] as const;

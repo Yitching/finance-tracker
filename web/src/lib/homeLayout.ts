@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 
 /**
@@ -63,7 +64,7 @@ export function useHomeLayout() {
       .select("home_layout")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("home_layout")) return; // e.g. migration not pushed yet: keep the cached value
         const next = clean(data?.home_layout);
         if (!next) return;
         setLayout(next);
@@ -77,13 +78,7 @@ export function useHomeLayout() {
   const save = useCallback(async (next: HomeLayout) => {
     setLayout(next);
     cache(next);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, home_layout: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("home_layout", next);
   }, []);
 
   return [layout, save] as const;
