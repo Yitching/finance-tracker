@@ -19,16 +19,19 @@
   --color-bg: #fff3e6;
   --color-card: #fffdf9;
   --color-ink: #231a12;
-  --color-ink-soft: #7a6a5c;
-  --color-ink-faint: #b0a294;
+  --color-ink-soft: #6f6053;
+  --color-ink-faint: #7d6c5d;
   --color-line: #f3e2cf;
   /* One action colour: the brand pink. Green (--color-good) is kept for good news only. */
-  --color-accent: #d9336a;
+  --color-accent: #cf2a61;
   --color-accent-soft: #ff9ab6;
-  --color-good: #0f8a6a;
-  --color-danger: #d1495b;
-  --color-pop-1: #ff8a5c;
-  --color-pop-2: #ff5c8a;
+  /* Text on an accent button: white in light mode, near-black on dark mode's lighter pink. */
+  --color-on-accent: #ffffff;
+  --color-good: #0b7a5d;
+  --color-danger: #c2362b;
+  /* Deep enough for white text (at least 4.5:1) anywhere on the gradient. */
+  --color-pop-1: #cf4520;
+  --color-pop-2: #d1265f;
   --color-pop-3: #ffd166;
   --color-lime: #d9f99d;
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -37,7 +40,9 @@
   --color-heat-2: #ffc9a8;
   --color-heat-3: #ffa67a;
   --color-heat-4: #f77f50;
-  --color-heat-5: #d9572f;
+  --color-heat-5: #c4451f;
+  --color-heat-4-ink: #231a12;
+  --color-heat-5-ink: #ffffff;
 
   /* Short and ease-out: reads as smooth even when a phone caps an installed app at 60 fps.
      Every animation here moves only transform and opacity, which skip layout and paint. */
@@ -144,14 +149,14 @@
   color: #231a12;
   --color-ink: #231a12;
   --color-ink-soft: #5b4b3c;
-  --color-ink-faint: #8a7866;
+  --color-ink-faint: #5b4b3c;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) .on-pastel {
     color: #231a12;
     --color-ink: #231a12;
     --color-ink-soft: #5b4b3c;
-    --color-ink-faint: #8a7866;
+    --color-ink-faint: #5b4b3c;
   }
 }
 
@@ -171,13 +176,16 @@
     --color-bg: #000000;
     --color-card: #141418;
     --color-ink: #fafafa;
-    --color-ink-soft: #a8a8b3;
-    --color-ink-faint: #6c6c78;
+    --color-ink-soft: #b0b0bb;
+    --color-ink-faint: #8f8f9c;
     --color-line: #26262d;
     --color-accent: #ff6b95;
-    --color-accent-soft: #d9336a;
+    --color-accent-soft: #cf2a61;
     --color-good: #4ade80;
-    --color-danger: #fb7185;
+    --color-danger: #ff8a7a;
+  --color-on-accent: #2b0613;
+  --color-heat-4-ink: #ffffff;
+  --color-heat-5-ink: #2b0613;
     --color-heat-1: #2b1420;
     --color-heat-2: #4d1a33;
     --color-heat-3: #82244f;
@@ -191,13 +199,16 @@
   --color-bg: #000000;
   --color-card: #141418;
   --color-ink: #fafafa;
-  --color-ink-soft: #a8a8b3;
-  --color-ink-faint: #6c6c78;
+  --color-ink-soft: #b0b0bb;
+  --color-ink-faint: #8f8f9c;
   --color-line: #26262d;
   --color-accent: #ff6b95;
-  --color-accent-soft: #d9336a;
+  --color-accent-soft: #cf2a61;
   --color-good: #4ade80;
-  --color-danger: #fb7185;
+  --color-danger: #ff8a7a;
+  --color-on-accent: #2b0613;
+  --color-heat-4-ink: #ffffff;
+  --color-heat-5-ink: #2b0613;
   --color-heat-1: #2b1420;
   --color-heat-2: #4d1a33;
   --color-heat-3: #82244f;

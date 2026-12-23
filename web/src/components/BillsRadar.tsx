@@ -57,21 +57,10 @@ export function BillsRadar({
   const pos = (d: Date) => `${Math.min(100, Math.max(0, ((d.getTime() - today) / DAY / HORIZON) * 100))}%`;
 
   return (
-    <div className="space-y-4">
-      <section className="bg-pop-gradient animate-fade-up rounded-3xl p-5 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
-        <span className="rounded-full bg-white/25 px-2.5 py-0.5 text-xs font-bold">Bills radar</span>
-        <div className="mt-2 text-sm text-white/85">Due before your budget resets on {shortDate(periodEnd)}</div>
-        <div className="text-4xl font-extrabold tracking-tight tabular-nums">{money(committed)}</div>
-        <p className="mt-1 text-sm text-white/90">
-          {beforeReset
-            ? `${beforeReset} charge${beforeReset === 1 ? "" : "s"}, held back from Safe to spend.`
-            : "Nothing monthly due before then."}
-          {after > 0 && ` Then ${moneyWhole(after)} more in the next ${HORIZON} days.`}
-        </p>
-      </section>
-
+    <div className="space-y-3">
+      <h2 className="px-1 text-sm font-bold text-ink-soft">Bills</h2>
       {changes.map((b) => (
-        <section key={b.key} className="animate-fade-up rounded-3xl bg-pink-100 p-4 ring-1 ring-line dark:bg-pink-400/20">
+        <section key={b.key} className="animate-fade-up rounded-3xl bg-card p-4">
           <p className="font-bold">
             {b.name} went {b.priceChange > 0 ? "up" : "down"} by {money(Math.abs(b.priceChange))}
           </p>
@@ -88,7 +77,7 @@ export function BillsRadar({
             </button>
             <button
               onClick={() => onHide(b.key)}
-              className="rounded-full bg-card px-4 py-2 text-sm font-bold ring-1 ring-line transition active:scale-95"
+              className="rounded-full px-4 py-2 text-sm font-bold ring-1 ring-line transition active:scale-95"
             >
               I've cancelled it
             </button>
@@ -97,7 +86,7 @@ export function BillsRadar({
       ))}
 
       {missed.map((b) => (
-        <section key={b.key} className="animate-fade-up rounded-3xl bg-amber-100 p-4 ring-1 ring-line dark:bg-amber-400/20">
+        <section key={b.key} className="animate-fade-up rounded-3xl bg-card p-4">
           <p className="font-bold">{b.name} hasn't charged since {shortDate(new Date(b.lastDate))}</p>
           <p className="mt-0.5 text-sm text-ink-soft">
             It was due around {shortDate(new Date(b.nextDate))}. If you cancelled it, stop expecting it.
@@ -111,34 +100,38 @@ export function BillsRadar({
         </section>
       ))}
 
-      <section className="animate-fade-up rounded-3xl bg-card p-5 shadow-sm ring-1 ring-line">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-bold">Next {HORIZON} days</h2>
-          <span className="text-xs text-ink-faint">
-            {shortDate(new Date(today))} – {shortDate(new Date(today + (HORIZON - 1) * DAY))}
-          </span>
-        </div>
+      <section className="animate-fade-up rounded-3xl bg-card p-5">
+        <p className="text-lg font-bold tabular-nums">
+          {committed > 0 ? `${money(committed)} due before ${shortDate(periodEnd)}` : `Nothing due before ${shortDate(periodEnd)}`}
+        </p>
+        <p className="mt-0.5 text-sm text-ink-soft">
+          {committed > 0
+            ? `${beforeReset} bill${beforeReset === 1 ? "" : "s"}, already held back from Safe to spend.${after > 0 ? ` Then ${money(after)} by ${shortDate(new Date(today + (HORIZON - 1) * DAY))}.` : ""}`
+            : after > 0
+              ? `${money(after)} is coming up after that, in the next ${HORIZON} days.`
+              : null}
+        </p>
 
         {upcoming.length > 0 && (
           <div className="relative mx-3.5 mt-4 h-16" aria-hidden>
             <div className="absolute inset-x-0 top-[26px] h-1 rounded-full bg-line" />
             {resetAt > 0 && resetAt < HORIZON && (
               <div className="absolute top-0 bottom-3 w-0.5 bg-good" style={{ left: pos(periodEnd) }}>
-                <span className="absolute -top-0.5 left-1 text-[10px] font-bold whitespace-nowrap text-good">New budget</span>
+                <span className="absolute -top-0.5 left-1 text-[11px] font-bold whitespace-nowrap text-good">New budget</span>
               </div>
             )}
             {upcoming.map((d, i) => (
               <span
                 key={`${d.bill.key}-${i}`}
-                className={`absolute top-[14px] -ml-3.5 grid size-7 place-items-center rounded-lg border-2 border-card text-[11px] font-extrabold text-white ${categoryBar(d.bill.category)}`}
+                className={`absolute top-[14px] -ml-3.5 grid size-7 place-items-center rounded-lg border-2 border-card text-[11px] font-extrabold text-[#231a12] ${categoryBar(d.bill.category)}`}
                 style={{ left: pos(d.date) }}
                 title={`${d.bill.name} ${money(d.amount)} · ${shortDate(d.date)}`}
               >
                 {d.bill.name.slice(0, 1).toUpperCase()}
               </span>
             ))}
-            <span className="absolute -left-3.5 bottom-0 text-[10px] text-ink-faint">Today</span>
-            <span className="absolute -right-3.5 bottom-0 text-[10px] text-ink-faint">+{HORIZON} days</span>
+            <span className="absolute -left-3.5 bottom-0 text-[11px] text-ink-faint">Today</span>
+            <span className="absolute -right-3.5 bottom-0 text-[11px] text-ink-faint">+{HORIZON} days</span>
           </div>
         )}
 
@@ -152,7 +145,7 @@ export function BillsRadar({
                   className="flex w-full items-center gap-3 py-3 text-left"
                 >
                   <span
-                    className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-extrabold text-white ${categoryBar(b.category)}`}
+                    className={`grid size-9 shrink-0 place-items-center rounded-xl text-sm font-extrabold text-[#231a12] ${categoryBar(b.category)}`}
                   >
                     {b.name.slice(0, 1).toUpperCase()}
                   </span>

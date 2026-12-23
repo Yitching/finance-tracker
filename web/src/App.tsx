@@ -5,7 +5,7 @@ import { useLedger } from "./lib/useLedger";
 import { findDuplicates } from "./lib/duplicates";
 import { shrinkPhoto } from "./lib/image";
 import { dateValue, dayLabel, money, moneyWhole, onDay, startOfDay, startOfWeek } from "./lib/money";
-import { CATEGORIES, type Expense, type PendingExpense, type Remembered } from "./lib/types";
+import { type Expense, type PendingExpense, type Remembered } from "./lib/types";
 import { Login } from "./components/Login";
 import { QuickAdd } from "./components/QuickAdd";
 import { Chips } from "./components/Chips";
@@ -13,9 +13,9 @@ import { PeriodSummary, SummaryStrip } from "./components/Summary";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
-import { Settings } from "./components/Settings";
+import { Settings, type SettingsGroup } from "./components/Settings";
 import { Insights } from "./components/Insights";
-import { periodContaining, periodFor, periodRange, periodTitle, shiftPeriod, type Period } from "./lib/period";
+import { periodContaining, periodFor, periodTitle, shiftPeriod, type Period } from "./lib/period";
 import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from "./lib/recovery";
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
@@ -30,6 +30,7 @@ import { applyPotChange, potsFor, usePotChanges, type Pot } from "./lib/pots";
 import { SafeToSpend } from "./components/SafeToSpend";
 import { PaceChart } from "./components/PaceChart";
 import { SpendingCalendar } from "./components/SpendingCalendar";
+import { NO_FILTERS, SpendingFilters, type Filters } from "./components/SpendingFilters";
 import { BillsRadar } from "./components/BillsRadar";
 import { findRecurring, nameKey, type RecurringCandidate } from "./lib/recurring";
 import { asBill, BANK_SOURCES, CadenceContext, describeCadence, linkExpenses, matchingOccurrences, nextDue, RepeatContext, useRecurringExpenses, type Cadence } from "./lib/recurringExpenses";
@@ -39,6 +40,7 @@ import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
 import { TripsScreen } from "./components/TripsScreen";
 import { AppTop, type Tab } from "./components/AppTabs";
+import { Icon } from "./components/Icons";
 import { activeTrip, tripStats, TripsContext, useTrips } from "./lib/trips";
 import { DEFAULT_LAYOUT, moveSection, sectionLabel, toggleSection, useHomeLayout, type HomeLayout, type HomeSectionId } from "./lib/homeLayout";
 
@@ -79,6 +81,8 @@ function Home() {
   } = useLedger();
   const [view, setView] = useState<View>("home");
   const [busy, setBusy] = useState(false);
+  // Quick add, opened from the + button on tabs other than Home (where it's always there).
+  const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   // Each "how much was X?" remembers which day X was logged for.
   const [askQueue, setAskQueue] = useState<{ item: string; day: string | null }[]>([]);
@@ -135,19 +139,42 @@ function Home() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [insightExpenses, setInsightExpenses] = useState<Expense[]>([]);
   const [insightsLoading, setInsightsLoading] = useState(false);
-  const [filters, setFilters] = useState({ text: "", category: "", source: "", minAmount: "", maxAmount: "", from: "", to: "" });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  // Spending shows one of these at a time; search and export open from the title row.
+  const [spendingView, setSpendingView] = useState<"list" | "calendar" | "breakdown">("list");
+  const [spendingPanel, setSpendingPanel] = useState<"search" | "export" | null>(null);
+  /** Open or close a panel. Closing search clears it, so nothing stays filtered out of sight. */
+  function toggleSpendingPanel(panel: "search" | "export") {
+    setFilters(NO_FILTERS);
+    setSpendingPanel((p) => (p === panel ? null : panel));
+  }
+  // Settings opens on its list of groups, or straight at one setting when a screen links to it.
+  const [settingsAt, setSettingsAt] = useState<{ group: SettingsGroup | null; fold: string | null }>({ group: null, fold: null });
   const toastTimer = useRef<number | undefined>(undefined);
 
   // Each screen gets a history entry, so Android's back gesture returns home instead of closing the app.
   useEffect(() => {
-    const onPop = (e: PopStateEvent) => setView((e.state as { view?: View } | null)?.view ?? "home");
+    const onPop = (e: PopStateEvent) => {
+      setAdding(false);
+      const state = e.state as { view?: View; group?: SettingsGroup; fold?: string } | null;
+      setSettingsAt({ group: state?.group ?? null, fold: state?.fold ?? null });
+      setView(state?.view ?? "home");
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   function open(v: View) {
+    setAdding(false);
     window.history.pushState({ view: v }, "");
+    setSettingsAt({ group: null, fold: null });
     setView(v);
+    window.scrollTo({ top: 0 });
+  }
+  function openSettings(group: SettingsGroup, fold: string | null = null) {
+    open("settings");
+    window.history.replaceState({ view: "settings", group, fold }, "");
+    setSettingsAt({ group, fold });
   }
   const goHome = () => window.history.back();
 
@@ -156,6 +183,7 @@ function Home() {
   function switchTab(tab: Tab) {
     if (tab === "trips") setOpenTripId(null);
     window.scrollTo({ top: 0 });
+    setAdding(false);
     if (tab === view) return;
     if (tab === "home") return goHome();
     if (view === "home") return open(tab);
@@ -662,6 +690,29 @@ function Home() {
     </div>
   );
 
+  const askPrice = askQueue[0] && (
+    <AskPrice
+      key={askQueue[0].item + askQueue.length}
+      item={askQueue[0].item}
+      onSave={(n) => void handleAskedPrice(askQueue[0], n)}
+      onSkip={() => setAskQueue((q) => q.slice(1))}
+    />
+  );
+  /** `after` runs once something has been logged: the other tabs close quick add then. */
+  const quickAdd = (after?: () => void) => (
+    <QuickAdd
+      onSubmit={(text) => handleText(text).then(after)}
+      onRemembered={(item, amount, category) => handleRemembered(item, amount, category).then(after)}
+      onPhoto={(file) => handlePhoto(file).then(after)}
+      onStatement={(file) => handleStatement(file).then(after)}
+      memory={memory}
+      busy={busy}
+      day={day}
+      onDayChange={setDay}
+      trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
+    />
+  );
+
   // Home only lists today and yesterday; the full history lives in Spending.
   const recent = useMemo(() => {
     const from = startOfDay(new Date(Date.now() - 86_400_000)).getTime();
@@ -681,11 +732,30 @@ function Home() {
             subtitle={
               {
                 spending: "Every expense, by period",
-                insights: "Charts, patterns and your bills",
+                insights: "Patterns and your bills",
                 trips: "Travel, kept apart from the month",
                 cards: "Which card to use, and what you've earned",
                 home: "",
               }[view]
+            }
+            extra={
+              view === "spending" &&
+              ([
+                ["search", "Search and filter"],
+                ["export", "Export"],
+              ] as const).map(([panel, label]) => (
+                <button
+                  key={panel}
+                  onClick={() => toggleSpendingPanel(panel)}
+                  aria-label={label}
+                  aria-expanded={spendingPanel === panel}
+                  className={`grid size-10 place-items-center rounded-full ring-1 transition active:scale-95 ${
+                    spendingPanel === panel ? "bg-ink text-bg ring-ink" : "text-ink ring-line"
+                  }`}
+                >
+                  <Icon name={panel} />
+                </button>
+              ))
             }
             active={view}
             onTab={switchTab}
@@ -693,79 +763,110 @@ function Home() {
           />
         )}
         {view === "spending" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <div className="flex items-center gap-2 rounded-3xl bg-card p-1.5 shadow-sm ring-1 ring-line">
-              <button
-                onClick={() => setPeriodKey(previous.key)}
-                aria-label="Previous period"
-                className="grid size-10 shrink-0 place-items-center rounded-xl text-2xl leading-none active:bg-bg"
-              >
-                ‹
-              </button>
-              <div className="min-w-0 flex-1 text-center">
-                <div className="font-semibold">{periodTitle(period, statementDay)}</div>
-                <div className="text-xs text-ink-soft">{periodRange(period)}</div>
-              </div>
-              <button
-                onClick={() => setPeriodKey(shiftPeriod(period.key, 1, statementDay, periodEnds).key)}
-                disabled={isCurrent}
-                aria-label="Next period"
-                className="grid size-10 shrink-0 place-items-center rounded-xl text-2xl leading-none active:bg-bg disabled:opacity-25"
-              >
-                ›
-              </button>
-            </div>
-            <div className="flex items-center gap-2 text-sm">
+          <div className="flex flex-1 flex-col space-y-4 px-4 pb-28">
+            <BudgetCard
+              total={periodTotal}
+              period={period}
+              statementDay={statementDay}
+              budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
+              loading={historyLoading && !historyExpenses.length}
+              onPrevious={() => setPeriodKey(previous.key)}
+              onNext={isCurrent ? null : () => setPeriodKey(shiftPeriod(period.key, 1, statementDay, periodEnds).key)}
+            >
               {isCurrent ? (
-                <span className="min-w-0 flex-1 truncate text-ink-soft">
-                  {visiblePeriodExpenses.length} expense{visiblePeriodExpenses.length === 1 ? "" : "s"}
-                </span>
+                statementDay && (
+                  <div className="mt-3">
+                    <StatementOut current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
+                  </div>
+                )
               ) : (
-                <button onClick={() => setPeriodKey(null)} className="min-w-0 flex-1 truncate text-left font-medium text-accent">
-                  ‹ Back to {statementDay ? "current bill" : "this month"}
+                <button onClick={() => setPeriodKey(null)} className="mt-3 text-sm font-bold text-accent">
+                  Back to {statementDay ? "current bill" : "this month"}
                 </button>
               )}
-              <button onClick={() => void exportCsv(false)} className="bg-pop-gradient rounded-full px-4 py-2 text-sm font-bold text-white shadow-md shadow-pink-200/70 transition active:scale-95 dark:shadow-none">Export</button>
-              <button onClick={() => void exportCsv(true)} className="rounded-full bg-card px-4 py-2 text-sm font-bold ring-1 ring-line transition active:scale-95">All</button>
-            </div>
-            {isCurrent && statementDay && (
-              <div className="px-1">
-                <StatementOut current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
-              </div>
+            </BudgetCard>
+
+            {spendingPanel === "search" && (
+              <SpendingFilters
+                filters={filters}
+                onChange={setFilters}
+                sources={sources}
+                matches={hasFilters ? visiblePeriodExpenses.length : null}
+              />
             )}
-            <section className="@container rounded-3xl bg-card p-3 shadow-sm ring-1 ring-line"><div className="flex items-center gap-2"><input value={filters.text} onChange={(e) => setFilters((f) => ({ ...f, text: e.target.value }))} placeholder="Search expenses" aria-label="Search expenses" className="min-w-0 flex-1 rounded-xl bg-bg px-3 py-2 text-sm outline-none ring-1 ring-line focus:ring-accent" />{hasFilters && <button onClick={() => setFilters({ text: "", category: "", source: "", minAmount: "", maxAmount: "", from: "", to: "" })} className="shrink-0 px-1 text-xs font-medium text-accent">Clear</button>}</div><div className="mt-2 grid grid-cols-1 gap-2 @min-[17rem]:grid-cols-2"><select value={filters.category} onChange={(e) => setFilters((f) => ({ ...f, category: e.target.value }))} aria-label="Filter by category" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line"><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select><select value={filters.source} onChange={(e) => setFilters((f) => ({ ...f, source: e.target.value }))} aria-label="Filter by source" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line"><option value="">All sources</option>{sources.map((s) => <option key={s}>{s}</option>)}</select><input type="number" min="0" step="0.01" value={filters.minAmount} onChange={(e) => setFilters((f) => ({ ...f, minAmount: e.target.value }))} placeholder="Min amount" aria-label="Minimum amount" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line" /><input type="number" min="0" step="0.01" value={filters.maxAmount} onChange={(e) => setFilters((f) => ({ ...f, maxAmount: e.target.value }))} placeholder="Max amount" aria-label="Maximum amount" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line" /><input type="date" value={filters.from} onChange={(e) => setFilters((f) => ({ ...f, from: e.target.value }))} aria-label="Filter from date" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line" /><input type="date" value={filters.to} onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value }))} aria-label="Filter to date" className="rounded-xl bg-bg px-2 py-2 text-sm ring-1 ring-line" /></div>{hasFilters && <p className="mt-2 text-xs text-ink-faint">Showing {filteredHistory.length} matching confirmed expenses</p>}</section>
+            {spendingPanel === "export" && (
+              <section className="animate-fade-up divide-y divide-line rounded-3xl bg-card px-4" aria-label="Export">
+                {[
+                  { all: false, title: `Export ${periodTitle(period, statementDay)}`, hint: `${periodExpenses.length} expense${periodExpenses.length === 1 ? "" : "s"}, as a CSV file` },
+                  { all: true, title: "Export everything", hint: "All months, trips included" },
+                ].map((o) => (
+                  <button
+                    key={o.title}
+                    onClick={() => {
+                      setSpendingPanel(null);
+                      void exportCsv(o.all);
+                    }}
+                    className="flex w-full items-center gap-3 py-3 text-left transition active:opacity-70"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-bold">{o.title}</span>
+                      <span className="block text-sm text-ink-soft">{o.hint}</span>
+                    </span>
+                    <Icon name="export" className="size-5 text-accent" />
+                  </button>
+                ))}
+              </section>
+            )}
+
+            <div className="grid grid-cols-3 rounded-2xl bg-card p-1" role="group" aria-label="Show spending as">
+              {(["list", "calendar", "breakdown"] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setSpendingView(v)}
+                  aria-pressed={spendingView === v}
+                  className={`rounded-xl py-2.5 text-sm font-bold capitalize transition ${
+                    spendingView === v ? "bg-ink text-bg" : "text-ink-soft"
+                  }`}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+
             {historyLoading && !historyExpenses.length ? (
               <div className="h-32 animate-pulse rounded-3xl bg-card" />
+            ) : spendingView === "list" ? (
+              visiblePeriodExpenses.length > 0 ? (
+                <RecentList expenses={visiblePeriodExpenses} onDelete={handleDelete} onUpdate={update} />
+              ) : (
+                <p className="rounded-3xl bg-card px-4 py-6 text-center text-ink-soft">
+                  {hasFilters
+                    ? `No matches in ${periodTitle(period, statementDay)}. Change or clear the search to see more.`
+                    : `Nothing logged in ${periodTitle(period, statementDay)}${isCurrent ? " yet. Tap + to add an expense." : "."}`}
+                </p>
+              )
+            ) : spendingView === "calendar" ? (
+              <SpendingCalendar
+                key={period.key}
+                expenses={visiblePeriodExpenses}
+                period={period}
+                filtered={hasFilters}
+                bills={billsDue}
+                onDelete={handleDelete}
+                onUpdate={update}
+              />
             ) : (
               <>
-                <BudgetCard
-                  total={periodTotal}
-                  period={period}
-                  statementDay={statementDay}
-                  budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
-                />
-                <SpendingCalendar
-                  key={period.key}
-                  expenses={visiblePeriodExpenses}
-                  period={period}
-                  filtered={hasFilters}
-                  bills={billsDue}
-                  onDelete={handleDelete}
-                  onUpdate={update}
-                />
-                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget} />
                 <PeriodSummary
                   period={period}
                   previous={previous}
                   previousTitle={periodTitle(previous, statementDay)}
                   expenses={filteredHistory}
-                  hideTotal
                 />
+                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget} />
                 {pots.length > 0 && (
                   <section className="space-y-2">
-                    <h2 className="px-1 text-xs font-bold tracking-wide text-ink-soft uppercase">
-                      Pots in {periodTitle(period, statementDay)}
-                    </h2>
+                    <h2 className="px-1 text-sm font-bold text-ink-soft">Pots in {periodTitle(period, statementDay)}</h2>
                     <PotRows
                       pots={potsFor(pots, period.key, potChanges)}
                       spent={byCategory(periodExpenses)}
@@ -773,12 +874,11 @@ function Home() {
                     />
                   </section>
                 )}
-                <RecentList expenses={visiblePeriodExpenses} onDelete={handleDelete} onUpdate={update} />
               </>
             )}
           </div>
         ) : view === "insights" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24"><Insights expenses={expenses}>
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses}>
               <BillsRadar
                 outlook={outlook}
                 hidden={hiddenBills}
@@ -788,7 +888,7 @@ function Home() {
                 onHide={billPrefs.hide}
                 onUnhide={billPrefs.unhide}
                 onSeen={billPrefs.markSeen}
-                onManageRecurring={() => open("settings")}
+                onManageRecurring={() => openSettings("budget", "recurring")}
               />
             </Insights></div>
         ) : view === "trips" ? (
@@ -828,17 +928,18 @@ function Home() {
               periodEnds={periodEnds}
               spendIn={async (p) => byCategory(await getConfirmedRange(p.from.toISOString(), p.to.toISOString()))}
               budget={budget}
-              onEditPots={() => open("settings")}
+              onEditPots={() => openSettings("budget", "pots")}
             />
           </div>
         ) : view === "cards" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28">
             <CardRewards
               settings={cardSettings}
               expenses={homeExpenses}
               period={homePeriod}
               statementDay={statementDay}
-              onManage={() => open("settings")}
+              onManage={() => openSettings("cards")}
+              onAssign={(id, card) => void update(id, { card })}
             />
           </div>
         ) : view === "inbox" ? (
@@ -853,6 +954,9 @@ function Home() {
           />
         ) : (
           <Settings
+            group={settingsAt.group}
+            initialFold={settingsAt.fold}
+            onOpenGroup={openSettings}
             onBack={goHome}
             onCaptured={() => void refresh()}
             statementDay={statementDay}
@@ -882,7 +986,7 @@ function Home() {
             onArrangeHome={() => {
               setArranging(true);
               setLastMoved(null);
-              goHome();
+              open("home");
             }}
             onStatementDayChange={(d) => {
               setPeriodKey(null);
@@ -890,11 +994,34 @@ function Home() {
             }}
           />
         )}
-        {toastBar && (
-          <div className="fixed inset-x-0 bottom-0 z-10">
-            <div className="mx-auto max-w-lg px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">{toastBar}</div>
+        {/* Every tab can log an expense: + opens the same quick add as Home. */}
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
+          <div className="pointer-events-auto mx-auto max-w-lg space-y-2 px-4 pb-[max(env(safe-area-inset-bottom),1rem)] empty:hidden">
+            {toastBar}
+            {isTab(view) && askPrice}
+            {isTab(view) && adding && (
+              <div className="space-y-2">
+                <button
+                  onClick={() => setAdding(false)}
+                  className="mx-auto flex items-center gap-1.5 rounded-full bg-ink px-4 py-2 text-sm font-bold text-bg shadow-lg transition active:scale-95"
+                >
+                  <Icon name="close" className="size-4" />
+                  Close
+                </button>
+                {quickAdd(() => setAdding(false))}
+              </div>
+            )}
           </div>
-        )}
+          {isTab(view) && !adding && !askQueue[0] && (
+            <button
+              onClick={() => setAdding(true)}
+              aria-label="Add an expense"
+              className="pointer-events-auto mx-auto mb-[max(env(safe-area-inset-bottom),1rem)] grid size-14 place-items-center rounded-2xl bg-accent text-on-accent shadow-lg transition active:scale-95"
+            >
+              <Icon name="plus" className="size-6" />
+            </button>
+          )}
+        </div>
       </div>
       </TripsContext.Provider>
       </CadenceContext.Provider>
@@ -1075,7 +1202,7 @@ function Home() {
                         <button
                           onClick={() => arrange(toggleSection(homeLayout, id))}
                           className={`rounded-xl px-3 py-2 text-xs font-bold ring-1 transition active:scale-95 ${
-                            hidden ? "bg-accent text-white ring-accent" : "bg-card ring-line"
+                            hidden ? "bg-accent text-on-accent ring-accent" : "bg-card ring-line"
                           }`}
                         >
                           {hidden ? "Show" : "Hide"}
@@ -1149,25 +1276,8 @@ function Home() {
             </div>
           ) : (
           <>
-          {askQueue[0] && (
-            <AskPrice
-              key={askQueue[0].item + askQueue.length}
-              item={askQueue[0].item}
-              onSave={(n) => void handleAskedPrice(askQueue[0], n)}
-              onSkip={() => setAskQueue((q) => q.slice(1))}
-            />
-          )}
-          <QuickAdd
-            onSubmit={handleText}
-            onRemembered={handleRemembered}
-            onPhoto={handlePhoto}
-            onStatement={handleStatement}
-            memory={memory}
-            busy={busy}
-            day={day}
-            onDayChange={setDay}
-            trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
-          />
+          {askPrice}
+          {quickAdd()}
           </>
           )}
         </div>

@@ -165,7 +165,7 @@ function EditRow({
       {expense.recurring_id ? (
         <p className="flex items-center gap-1.5 text-xs text-ink-soft">
           <RepeatIcon className="size-3.5 text-accent" />
-          Part of a recurring expense. Change it in Settings → Recurring expenses.
+          Part of a recurring expense. Change it in Settings → Budget and pots.
         </p>
       ) : (
         canRepeat && (
@@ -237,7 +237,7 @@ function EditRow({
               ...(moved ? { spent_at: onDay(day, new Date(expense.spent_at)).toISOString() } : {}),
             });
           }}
-          className="rounded-xl bg-accent px-4 py-2 text-white"
+          className="rounded-xl bg-accent px-4 py-2 text-on-accent"
         >
           Save
         </button>

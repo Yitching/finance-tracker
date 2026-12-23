@@ -1,3 +1,4 @@
+import { Icon } from "./Icons";
 import { useEffect, useRef, useState } from "react";
 import { feedback } from "../lib/feedback";
 import { dayLabel, money, timeLabel } from "../lib/money";
@@ -15,16 +16,31 @@ function headline(rows: PendingExpense[]) {
   return `${rows.length} to confirm · ${money(sum(rows))}${unpriced ? ` · ${unpriced} without amount` : ""}`;
 }
 
-/** Home-screen nudge: "3 to confirm · $57.50". */
+/** Home-screen nudge. A quiet row, so Safe to spend stays the one bright card. */
 export function InboxBanner({ pending, onOpen }: { pending: PendingExpense[]; onOpen: () => void }) {
+  const unpriced = pending.filter((e) => e.amount === null).length;
   return (
     <button
       onClick={onOpen}
-      className="bg-pop-gradient flex w-full items-center gap-3 rounded-3xl px-4 py-3.5 text-left text-white shadow-lg shadow-pink-200/60 transition active:scale-[0.98] dark:shadow-none"
+      className="flex w-full items-center gap-3 rounded-3xl bg-card px-4 py-3 text-left transition active:scale-[0.98]"
     >
-      <span className="text-xl">📥</span>
-      <span className="flex-1 font-semibold tabular-nums">{headline(pending)}</span>
-      <span className="text-2xl leading-none">›</span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent/15 text-accent">
+        <Icon name="inbox" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">
+          {pending.length} charge{pending.length === 1 ? "" : "s"} to confirm
+        </span>
+        <span className="block text-sm text-ink-soft tabular-nums">
+          {[
+            unpriced < pending.length && money(sum(pending)),
+            unpriced > 0 && `${unpriced} need${unpriced === 1 ? "s" : ""} an amount`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </span>
+      <Icon name="next" className="size-5 text-ink-faint" />
     </button>
   );
 }
@@ -75,7 +91,7 @@ export function Inbox({ pending, duplicates, onKeep, onToss, onKeepAll, onUpdate
           keepable > 0 && (
             <button
               onClick={onKeepAll}
-              className="shrink-0 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white active:scale-95"
+              className="shrink-0 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent active:scale-95"
             >
               Keep all
             </button>
@@ -296,7 +312,7 @@ function SwipeCard({
             <button
               onClick={() => fling(1)}
               aria-label="Keep"
-              className="grid size-16 place-items-center rounded-full bg-accent text-2xl text-white shadow-md active:scale-90"
+              className="grid size-16 place-items-center rounded-full bg-accent text-2xl text-on-accent shadow-md active:scale-90"
             >
               ✓
             </button>
@@ -371,7 +387,7 @@ function CardEditor({
         <button type="button" onClick={onCancel} className="rounded-xl px-3 py-2 text-ink-soft">
           Cancel
         </button>
-        <button className="rounded-xl bg-accent px-4 py-2 text-white">Save</button>
+        <button className="rounded-xl bg-accent px-4 py-2 text-on-accent">Save</button>
       </div>
     </form>
   );
@@ -422,7 +438,7 @@ function InboxZero({ celebrate, onBack }: { celebrate: boolean; onBack: () => vo
         </p>
         <button
           onClick={onBack}
-          className="mt-6 rounded-2xl bg-accent px-6 py-3 font-semibold text-white active:scale-95"
+          className="mt-6 rounded-2xl bg-accent px-6 py-3 font-semibold text-on-accent active:scale-95"
         >
           Back home
         </button>

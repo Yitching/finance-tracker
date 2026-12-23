@@ -18,6 +18,17 @@ const PATHS = {
       <path d="M2.5 10h19" />
     </>
   ),
+  inbox: <path d="M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z" />,
+  next: <path d="m9 5 7 7-7 7" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-4-4" />
+    </>
+  ),
+  export: <path d="M12 4v11M7 11l5 5 5-5M4 20h16" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />

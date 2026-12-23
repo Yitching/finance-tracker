@@ -196,36 +196,49 @@ export type CardPick = {
   /** Value of the next dollar on this card, as a percentage. */
   pct: number;
   rateLabel: string;
-  /** Short reason or warning, e.g. "$620 bonus room left". */
-  note: string | null;
   onBonus: boolean;
 };
 
-const rateText = (card: Card, rate: number) =>
+export const rateText = (card: Card, rate: number) =>
   card.unit === "cashback" ? `${+rate.toFixed(2)}% cashback` : `${+rate.toFixed(2)} mpd`;
 
-/** Cards ranked by what the next dollar in `category` earns, best first. */
-export function rankCards(category: string, progress: CardProgress[], mileValue: number): CardPick[] {
+/**
+ * Cards ranked by what the next dollar in `category` earns, best first. A bonus that still
+ * needs its minimum spend doesn't count, unless `onceUnlocked` asks what you'd earn after
+ * reaching every minimum.
+ */
+export function rankCards(
+  category: string,
+  progress: CardProgress[],
+  mileValue: number,
+  onceUnlocked = false,
+): CardPick[] {
   return progress
-    .map(({ card, bonusRoom, unlocked, toUnlock }) => {
+    .map(({ card, bonusRoom, unlocked }) => {
       const bonusCategory = card.bonusCategories.includes(category) && card.bonusRate > card.baseRate;
       const capHit = bonusCategory && bonusRoom !== null && bonusRoom <= 0;
-      const onBonus = bonusCategory && !capHit;
+      const onBonus = bonusCategory && !capHit && (unlocked || onceUnlocked);
       const rate = onBonus ? card.bonusRate : card.baseRate;
-      const note = capHit
-        ? "Bonus cap reached this period"
-        : onBonus && !unlocked
-          ? `Bonus unlocks after $${Math.ceil(toUnlock)} more spend`
-          : onBonus && bonusRoom !== null
-            ? `$${Math.floor(bonusRoom)} bonus room left`
-            : null;
-      return {
-        card,
-        pct: valuePerDollar(card, rate, mileValue) * 100,
-        rateLabel: card.unit === "miles" ? `${rateText(card, rate)} ≈ ${+(valuePerDollar(card, rate, mileValue) * 100).toFixed(1)}%` : rateText(card, rate),
-        note,
-        onBonus,
-      };
+      return { card, pct: valuePerDollar(card, rate, mileValue) * 100, rateLabel: rateText(card, rate), onBonus };
     })
     .sort((a, b) => b.pct - a.pct);
 }
+
+export type CardGroup = { pick: CardPick; categories: string[] };
+
+/** Categories grouped by the card (and rate) that's best for them, biggest group first. */
+export function bestCards(categories: readonly string[], progress: CardProgress[], mileValue: number, onceUnlocked = false) {
+  const groups = new Map<string, CardGroup>();
+  for (const category of categories) {
+    const [pick] = rankCards(category, progress, mileValue, onceUnlocked);
+    if (!pick) continue;
+    const key = `${pick.card.id}:${pick.pct}`;
+    const group = groups.get(key);
+    if (group) group.categories.push(category);
+    else groups.set(key, { pick, categories: [category] });
+  }
+  return [...groups.values()].sort((a, b) => b.categories.length - a.categories.length);
+}
+
+/** Charges with no card, leaving out the ones you've marked "No card" (cash, PayNow). */
+export const needsCard = (e: Expense, cards: Card[]) => e.card !== "none" && cardFor(e, cards) === null;
