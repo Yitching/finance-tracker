@@ -1,7 +1,7 @@
 // Supabase Edge Function: parse-expense
 // Takes free text like "kopi, chicken rice 5.5 and grab 12 yesterday",
 // asks an AI model to split it into expenses, fills missing prices from
-// price memory, saves everything and returns the new rows.
+// price memory, saves everything and returns the new rows. Safe to repeat with the same `key`.
 //
 // The AI provider is configured in ../_shared/ai.ts.
 
@@ -87,6 +87,19 @@ async function askAI(text: string, memory: Memory[]): Promise<ParsedItem[]> {
   return out?.expenses ?? [];
 }
 
+/**
+ * A fixed id for the nth expense of one entry. The app sends the same `key` when it retries (its
+ * connection may have dropped after we saved), so a repeat hits the same ids instead of logging twice.
+ */
+async function rowId(userId: string, key: string, n: number) {
+  const bytes = new TextEncoder().encode(`${userId}:${key}:${n}`);
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).slice(0, 16);
+  h[6] = (h[6] & 0x0f) | 0x80; // marks it as a custom (version 8) UUID
+  h[8] = (h[8] & 0x3f) | 0x80;
+  const hex = [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
@@ -108,10 +121,12 @@ Deno.serve(async (req) => {
 
   let text = "";
   let spentAt: string | undefined;
+  let key: string | undefined;
+  let loggedAt: string | undefined;
   try {
-    ({ text, spentAt } = await req.json());
+    ({ text, spentAt, key, loggedAt } = await req.json());
   } catch {
-    return json({ error: "Body must be JSON: { text, spentAt? }" }, 400);
+    return json({ error: "Body must be JSON: { text, spentAt?, key?, loggedAt? }" }, 400);
   }
   text = (text ?? "").trim();
   if (!text) return json({ error: "Nothing to parse" }, 400);
@@ -132,8 +147,10 @@ Deno.serve(async (req) => {
   }
 
   const byKey = new Map((memory ?? []).map((m) => [m.item_key, m as Memory]));
-  const now = Date.now();
   const DAY = 86_400_000;
+  // An entry typed offline can arrive days later: "today" and "yesterday" mean when it was typed.
+  const typed = loggedAt ? new Date(loggedAt).getTime() : NaN;
+  const now = typed > Date.now() - 366 * DAY && typed < Date.now() ? typed : Date.now();
 
   // A day picked in the app (backfilling a missed day) wins over "yesterday" etc. in the text.
   const picked = spentAt ? new Date(spentAt) : null;
@@ -141,7 +158,7 @@ Deno.serve(async (req) => {
     return json({ error: "That date is out of range" }, 400);
   }
 
-  const saved = [];
+  const rows = [];
   const missingPrice: string[] = [];
 
   for (const p of parsed) {
@@ -163,31 +180,36 @@ Deno.serve(async (req) => {
     const category = CATEGORIES.includes(p.category) ? p.category : "Others";
     const daysAgo = Math.max(0, Math.min(60, p.days_ago ?? 0));
 
-    const { data: row, error } = await supabase
-      .from("expenses")
-      .insert({
-        item: name,
-        amount,
-        category,
-        spent_at: picked ? picked.toISOString() : new Date(now - daysAgo * DAY).toISOString(),
-        source: "ai",
-        raw_input: text,
-        note: typeof p.note === "string" && p.note.trim() ? p.note.trim().slice(0, 280) : null,
-      })
-      .select()
-      .single();
-
-    if (error) {
-      console.error(error);
-      continue;
-    }
-    saved.push(row);
-
-    await supabase.rpc("remember_item", {
-      p_name: name,
-      p_amount: amount,
-      p_category: category,
+    rows.push({
+      ...(key ? { id: await rowId(userData.user.id, key, rows.length) } : {}),
+      item: name,
+      amount,
+      category,
+      spent_at: picked ? picked.toISOString() : new Date(now - daysAgo * DAY).toISOString(),
+      source: "ai",
+      raw_input: text,
+      note: typeof p.note === "string" && p.note.trim() ? p.note.trim().slice(0, 280) : null,
     });
+  }
+
+  if (!rows.length) return json({ saved: [], missingPrice });
+
+  // All or nothing, so a retry never finds half an entry.
+  const { data: saved, error } = await supabase.from("expenses").insert(rows).select();
+  if (error) {
+    if (key && error.code === "23505") {
+      // Saved by an earlier try whose answer never reached the app. Look a little past this
+      // answer's length, since the AI can split the same text differently.
+      const ids = await Promise.all(Array.from({ length: rows.length + 10 }, (_, n) => rowId(userData.user.id, key!, n)));
+      const { data: earlier, error: lookup } = await supabase.from("expenses").select().in("id", ids);
+      if (!lookup) return json({ saved: earlier, missingPrice });
+    }
+    console.error(error);
+    return json({ error: "Couldn't save that, try again?" }, 500);
+  }
+
+  for (const r of rows) {
+    await supabase.rpc("remember_item", { p_name: r.item, p_amount: r.amount, p_category: r.category });
   }
 
   return json({ saved, missingPrice });
