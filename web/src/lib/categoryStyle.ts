@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import { CATEGORIES } from "./types";
 
@@ -125,7 +126,7 @@ export function useCategoryColours() {
       .select("category_colors")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("category_colors")) return; // e.g. migration not pushed yet: keep the cached value
         const next = clean(data?.category_colors);
         if (!next) return;
         setColours(next);
@@ -139,13 +140,7 @@ export function useCategoryColours() {
   const save = useCallback(async (next: Record<string, PaletteColour>) => {
     setColours(next);
     cache(next);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, category_colors: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("category_colors", next);
   }, []);
 
   return [colours, save] as const;

@@ -234,7 +234,7 @@ export function Settings({
     try {
       await onPotsChange(potsDraft);
     } catch {
-      setPotsError("Couldn't save that. Has the latest database migration been pushed?");
+      setPotsError("Couldn't save that. Try again?");
     }
   }
   const current = periodContaining(statementDay, periodEnds);
@@ -251,7 +251,7 @@ export function Settings({
     try {
       await onMonthlyBudgetChange(Math.round(next * 100) / 100);
     } catch {
-      setBudgetError("Couldn't save that. Has the latest database migration been pushed?");
+      setBudgetError("Couldn't save that. Try again?");
     }
   }
 
@@ -260,7 +260,7 @@ export function Settings({
     try {
       await onStatementDayChange(value ? Number(value) : null);
     } catch {
-      setCycleError("Couldn't save that. Has the latest database migration been pushed?");
+      setCycleError("Couldn't save that. Try again?");
     }
   }
 

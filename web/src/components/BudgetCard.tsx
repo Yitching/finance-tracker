@@ -14,6 +14,7 @@ export function BudgetCard({
   statementDay,
   budget,
   loading,
+  failed,
   onPrevious,
   onNext,
   children,
@@ -23,6 +24,8 @@ export function BudgetCard({
   statementDay: number | null;
   budget: number;
   loading: boolean;
+  /** The period couldn't be loaded, so there is no total to show. */
+  failed?: boolean;
   onPrevious: () => void;
   /** Null on the current period: there's nothing after it yet. */
   onNext: (() => void) | null;
@@ -61,7 +64,7 @@ export function BudgetCard({
           ›
         </button>
       </div>
-      {loading ? (
+      {failed ? null : loading ? (
         <div className="mt-4 h-20 animate-pulse rounded-2xl bg-bg" />
       ) : (
         <>

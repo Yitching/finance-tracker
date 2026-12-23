@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import { CATEGORIES, CATEGORY_EMOJI } from "./types";
 
@@ -90,7 +91,7 @@ export function usePots() {
       .select("pots")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("pots")) return; // e.g. migration not pushed yet: keep the cached value
         const next = sanitize(data?.pots);
         if (next === null) return; // never set: keep defaults
         setPots(next);
@@ -105,13 +106,7 @@ export function usePots() {
     const clean = next.filter(isPot);
     setPots(clean);
     cache(clean);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, pots: clean, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("pots", clean);
   }, []);
 
   /** Add money to a saving pot (and persist it). */
@@ -206,7 +201,7 @@ export function usePotChanges() {
       .select("pot_changes")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error || !Array.isArray(data?.pot_changes)) return;
+        if (!alive || error || isNewerHere("pot_changes") || !Array.isArray(data?.pot_changes)) return;
         const next = data.pot_changes.filter(isChange);
         setChanges(next);
         try {
@@ -227,13 +222,7 @@ export function usePotChanges() {
     } catch {
       // Private mode: the database copy still works.
     }
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, pot_changes: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("pot_changes", next);
   }, []);
 
   return [changes, save] as const;

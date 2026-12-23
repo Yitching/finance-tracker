@@ -1,4 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from "react";
+import { readCopy, writeCopy } from "./ledgerCache";
+import { must } from "./net";
 import { supabase } from "./supabase";
 import { dateValue, onDay } from "./money";
 import type { Expense } from "./types";
@@ -82,13 +84,17 @@ export const TripsContext = createContext<Trip[]>([]);
 const toTrip = (t: Trip): Trip => ({ ...t, budget: t.budget === null ? null : Number(t.budget) });
 
 /** Your trips, newest first: load, save, delete. */
-export function useTrips() {
-  const [trips, setTrips] = useState<Trip[]>([]);
+export function useTrips(userId: string) {
+  // Starts from this phone's copy, so entries logged offline still go to the trip you're on.
+  const [trips, setTrips] = useState<Trip[]>(() => readCopy<Trip[]>(userId, "trips") ?? []);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("trips").select("*").order("start_date", { ascending: false });
-    if (!error && data) setTrips(data.map(toTrip)); // before the migration: just no trips
-  }, []);
+    if (error || !data) return;
+    const next = data.map(toTrip);
+    setTrips(next);
+    writeCopy(userId, next, "trips");
+  }, [userId]);
 
   useEffect(() => {
     void load();
@@ -98,8 +104,7 @@ export function useTrips() {
     async (draft: TripDraft) => {
       const { id, ...fields } = draft;
       const query = id ? supabase.from("trips").update(fields).eq("id", id) : supabase.from("trips").insert(fields);
-      const { data, error } = await query.select().single();
-      if (error) throw error;
+      const data = await must(query.select().single());
       await load();
       return toTrip(data as Trip);
     },
@@ -109,8 +114,7 @@ export function useTrips() {
   /** Deleting a trip keeps its expenses; they go back to everyday spending. */
   const remove = useCallback(
     async (id: string) => {
-      const { error } = await supabase.from("trips").delete().eq("id", id);
-      if (error) throw error;
+      await must(supabase.from("trips").delete().eq("id", id));
       await load();
     },
     [load],

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import type { PeriodEnds } from "./period";
 
@@ -34,7 +35,7 @@ export function useStatementDay() {
       .select("statement_day")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("statement_day")) return; // e.g. migration not pushed yet: keep the cached value
         const next = data?.statement_day ?? null;
         setDay(next);
         cache(next);
@@ -47,13 +48,7 @@ export function useStatementDay() {
   const save = useCallback(async (next: number | null) => {
     setDay(next);
     cache(next);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, statement_day: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("statement_day", next);
   }, []);
 
   return [day, save] as const;
@@ -91,7 +86,7 @@ export function useMonthlyBudget() {
       .select("monthly_budget")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("monthly_budget")) return; // e.g. migration not pushed yet: keep the cached value
         const next = data?.monthly_budget == null ? null : Number(data.monthly_budget);
         if (next !== null && (!Number.isFinite(next) || next <= 0)) return;
         setBudget(next);
@@ -106,13 +101,7 @@ export function useMonthlyBudget() {
     if (next !== null && (!Number.isFinite(next) || next <= 0)) return;
     setBudget(next);
     cacheBudget(next);
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, monthly_budget: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("monthly_budget", next);
   }, []);
 
   return [budget, save] as const;
@@ -149,7 +138,7 @@ export function usePeriodEnds() {
       .select("period_ends")
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!alive || error) return; // e.g. migration not pushed yet: keep the cached value
+        if (!alive || error || isNewerHere("period_ends")) return; // e.g. migration not pushed yet: keep the cached value
         const next = cleanEnds(data?.period_ends);
         if (!next) return;
         setEnds(next);
@@ -171,13 +160,7 @@ export function usePeriodEnds() {
     } catch {
       // Private mode: the database copy still works.
     }
-    const { data: session } = await supabase.auth.getSession();
-    const userId = session.session?.user.id;
-    if (!userId) return;
-    const { error } = await supabase
-      .from("user_settings")
-      .upsert({ user_id: userId, period_ends: next, updated_at: new Date().toISOString() });
-    if (error) throw error;
+    await saveSetting("period_ends", next);
   }, []);
 
   return [ends, save] as const;

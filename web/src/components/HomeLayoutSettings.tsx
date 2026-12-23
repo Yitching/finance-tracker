@@ -26,7 +26,7 @@ export function HomeLayoutSettings({
   function save(next: HomeLayout) {
     setError(null);
     onChange(next).catch(() =>
-      setError("Saved on this phone, but couldn't sync it. Has the latest database migration been pushed?"),
+      setError("Saved on this phone, but couldn't sync it."),
     );
   }
 
