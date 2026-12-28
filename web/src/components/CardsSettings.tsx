@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DEFAULT_MILE_VALUE, isCard, type Card, type CardSettings, type CardUnit } from "../lib/cards";
-import { CATEGORIES, CATEGORY_EMOJI } from "../lib/types";
+import { allCategories } from "../lib/customCategories";
+import { CATEGORY_EMOJI } from "../lib/types";
 
 type Draft = {
   id: string;
@@ -183,7 +184,7 @@ export function CardsSettings({
                   <div>
                     <div className="text-xs text-ink-soft">Bonus categories</div>
                     <div className="mt-1 flex flex-wrap gap-1.5">
-                      {CATEGORIES.map((c) => {
+                      {allCategories().map((c) => {
                         const on = d.bonusCategories.includes(c);
                         return (
                           <button

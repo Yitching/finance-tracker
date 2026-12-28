@@ -1,5 +1,5 @@
 import { money, moneyWhole } from "../lib/money";
-import type { Pot } from "../lib/pots";
+import type { PotInPeriod } from "../lib/pots";
 import { categoryBar } from "../lib/categoryStyle";
 
 /**
@@ -16,13 +16,15 @@ export function PotsCard({
   spentByCategory,
   onAddToPot,
   onManage,
+  onEdit,
   monthLabel,
 }: {
   /** This month's pots (a one-month change is marked with `only` and its `usual` amount). */
-  pots: (Pot & { only?: boolean; usual?: number })[];
+  pots: PotInPeriod[];
   spentByCategory: Record<string, number>;
   onAddToPot: (id: string, amount: number) => void;
   onManage: () => void;
+  onEdit: (potId: string) => void;
   /** e.g. "Dec", for the "Dec only" tag and the heading. */
   monthLabel: string;
 }) {
@@ -37,7 +39,12 @@ export function PotsCard({
       </div>
 
       {pots.length === 0 ? (
-        <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">No pots yet. Add one in Settings → Budget and pots.</p>
+        <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">
+          No pots this month.{" "}
+          <button onClick={onManage} className="font-bold text-accent">
+            Add a pot
+          </button>
+        </p>
       ) : (
         <ul className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-x-2 gap-y-4">
           {pots.map((pot) => (
@@ -46,6 +53,7 @@ export function PotsCard({
               pot={pot}
               spent={pot.kind === "spend" ? (spentByCategory[pot.category ?? ""] ?? 0) : 0}
               onAdd={(n) => onAddToPot(pot.id, n)}
+              onEdit={() => onEdit(pot.id)}
               monthLabel={monthLabel}
             />
           ))}
@@ -59,11 +67,13 @@ function Jar({
   pot,
   spent,
   onAdd,
+  onEdit,
   monthLabel,
 }: {
-  pot: Pot & { only?: boolean; usual?: number };
+  pot: PotInPeriod;
   spent: number;
   onAdd: (amount: number) => void;
+  onEdit: () => void;
   monthLabel: string;
 }) {
   const save = pot.kind === "save";
@@ -103,7 +113,9 @@ function Jar({
     : `${pot.name}: ${money(Math.max(0, left))} left of ${money(pot.amount)}${over ? `, over by ${money(-left)}` : ""}`;
 
   return (
-    <li className="flex min-w-0 flex-col items-center text-center" aria-label={label}>
+    <li className="relative flex min-w-0 flex-col items-center text-center" aria-label={label}>
+      {/* Tap anywhere on the jar to edit it. */}
+      <button onClick={onEdit} aria-label={`Edit ${pot.name}`} className="absolute inset-0 z-[1] rounded-2xl" />
       <div className={`relative w-full max-w-[5.5rem] ${over ? "jar-shake" : ""}`} aria-hidden>
         {/* Lid, knocked off when the jar overflows */}
         <div
@@ -178,14 +190,14 @@ function Jar({
       >
         {status}
       </div>
-      {pot.only ? (
+      {pot.only || pot.single ? (
         <>
           <span className="mt-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] font-bold text-ink">{monthLabel} only</span>
-          <div className="text-[11px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual ?? pot.amount)}</div>
+          {!pot.single && <div className="text-[11px] text-ink-faint tabular-nums">usually {moneyWhole(pot.usual)}</div>}
         </>
       ) : null}
       {save && !hit && (
-        <div className="mt-1 flex gap-1">
+        <div className="relative z-[2] mt-1 flex gap-1">
           {[10, 50].map((n) => (
             <button
               key={n}
