@@ -447,7 +447,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     async (rows: PendingExpense[]) => {
       const { error } = await within(
         supabase.from("expenses").insert(
-          rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, recurring_id, recurring_on, trip_id, original_amount, original_currency }) => ({
+          rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, recurring_id, recurring_on, trip_id, original_amount, original_currency, external_id, statement_fingerprint }) => ({
             id,
             item,
             amount,
@@ -463,11 +463,40 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
             ...(recurring_id ? { recurring_id, recurring_on } : {}),
             ...(trip_id ? { trip_id } : {}),
             ...(original_currency ? { original_amount, original_currency } : {}),
+            // Without these, nook's edits no longer reach it and a repeat alert adds it twice.
+            ...(external_id ? { external_id } : {}),
+            ...(statement_fingerprint ? { statement_fingerprint } : {}),
           })),
         ),
         15_000,
       );
       if (error && error.code !== "23505") throw error; // 23505: it's already back
+      await refresh();
+    },
+    [refresh],
+  );
+
+  /** Inbox: toss a charge. It stays in Recently tossed for 30 days. */
+  const toss = useCallback(
+    async (id: string) => {
+      const before = now.current.pending.filter((e) => e.id === id);
+      setPending((prev) => prev.filter((e) => e.id !== id));
+      try {
+        await must(supabase.rpc("toss_expense", { p_id: id }));
+      } catch (e) {
+        setPending((prev) => merge(prev, before));
+        void refresh(); // it may have gone through
+        throw e;
+      }
+      await refresh();
+    },
+    [refresh],
+  );
+
+  /** Back to the Inbox from Recently tossed. */
+  const putBack = useCallback(
+    async (id: string) => {
+      await must(supabase.rpc("put_back_expense", { p_id: id }));
       await refresh();
     },
     [refresh],
@@ -547,6 +576,8 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     addDirect,
     remove,
     restore,
+    toss,
+    putBack,
     update,
     setStatus,
     refresh,

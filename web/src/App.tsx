@@ -114,6 +114,8 @@ function Home({ userId }: { userId: string }) {
     addDirect,
     remove,
     restore,
+    toss,
+    putBack,
     update,
     setStatus,
     refresh,
@@ -777,9 +779,13 @@ function Home({ userId }: { userId: string }) {
 
   function handleToss(e: PendingExpense) {
     attempt(
-      () => remove([e.id]),
+      () => toss(e.id),
       `${e.item} is still in your Inbox.`,
-      () => showToast({ text: `Tossed ${describe([e])}`, undo: undoRemove([e]) }),
+      () =>
+        showToast({
+          text: `Tossed ${describe([e])}`,
+          undo: () => attempt(() => putBack(e.id), `${e.item} is still in Recently tossed.`),
+        }),
     );
   }
 
@@ -1165,6 +1171,7 @@ function Home({ userId }: { userId: string }) {
             onToss={handleToss}
             onKeepAll={handleKeepAll}
             onUpdate={handleUpdate}
+            onOpenTossed={() => openSettings("tossed")}
             onBack={goHome}
           />
         ) : (
@@ -1173,6 +1180,10 @@ function Home({ userId }: { userId: string }) {
             initialFold={settingsAt.fold}
             onOpenGroup={openSettings}
             onBack={goHome}
+            onPutBack={async (e) => {
+              await putBack(e.id);
+              showToast({ text: `${describe([e])} is back in your Inbox` });
+            }}
             onCaptured={() => void refresh()}
             statementDay={statementDay}
             periodEnds={periodEnds}

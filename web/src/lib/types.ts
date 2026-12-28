@@ -45,6 +45,9 @@ export type Expense = {
   /** What a foreign charge said before conversion, e.g. 1200 JPY. `amount` is always SGD. */
   original_amount?: number | null;
   original_currency?: string | null;
+  /** Where it came from, so an app that sent it can still find it (and it isn't added twice). */
+  external_id?: string | null;
+  statement_fingerprint?: string | null;
   created_at: string;
 };
 

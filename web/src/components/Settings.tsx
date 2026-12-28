@@ -17,6 +17,7 @@ import { periodContaining, periodRange, periodTitle, shiftPeriod, type PeriodEnd
 import type { CustomCategory } from "../lib/customCategories";
 import type { CardSettings } from "../lib/cards";
 import { ConnectedApps } from "./ConnectedApps";
+import { RecentlyTossed } from "./RecentlyTossed";
 import { CardsSettings } from "./CardsSettings";
 import { RecurringSettings } from "./RecurringSettings";
 import type { RecurringDraft, RecurringExpense } from "../lib/recurringExpenses";
@@ -26,7 +27,7 @@ import { HomeLayoutSettings } from "./HomeLayoutSettings";
 import type { HomeLayout } from "../lib/homeLayout";
 import { type PaletteColour } from "../lib/categoryStyle";
 import { Icon } from "./Icons";
-import { CATEGORY_EMOJI, type MerchantRule } from "../lib/types";
+import { CATEGORY_EMOJI, type MerchantRule, type PendingExpense } from "../lib/types";
 import { ScreenHeader } from "./ScreenHeader";
 
 type TokenInfo = { user_id: string; created_at: string; last_used_at: string | null };
@@ -58,13 +59,14 @@ const ordinal = (n: number) => {
   return `${n}${s}`;
 };
 
-export type SettingsGroup = "budget" | "cards" | "alerts" | "apps" | "look" | "advanced";
+export type SettingsGroup = "budget" | "cards" | "alerts" | "apps" | "tossed" | "look" | "advanced";
 
 const GROUPS: Record<SettingsGroup, { emoji: string; title: string }> = {
   budget: { emoji: "💰", title: "Budget and pots" },
   cards: { emoji: "💳", title: "Cards" },
   alerts: { emoji: "📲", title: "Bank alerts" },
   apps: { emoji: "🔗", title: "Connected apps" },
+  tossed: { emoji: "🗑️", title: "Recently tossed" },
   look: { emoji: "🎨", title: "Look and sound" },
   advanced: { emoji: "🧪", title: "Advanced" },
 };
@@ -110,6 +112,7 @@ export function Settings({
   group,
   initialFold,
   onOpenGroup,
+  onPutBack,
   onBack,
   onCaptured,
   statementDay,
@@ -139,6 +142,7 @@ export function Settings({
   /** A setting to start open, when another screen links straight to it. */
   initialFold: string | null;
   onOpenGroup: (group: SettingsGroup) => void;
+  onPutBack: (e: PendingExpense) => Promise<void>;
   onBack: () => void;
   onCaptured: () => void;
   statementDay: number | null;
@@ -336,6 +340,7 @@ export function Settings({
     cards: cardSettings.cards.length ? cardSettings.cards.map((c) => c.name).join(", ") : "None added yet",
     alerts: info === undefined ? "Phone and email capture" : info ? "Connected" : "Not set up",
     apps: "nook, and inviting family",
+    tossed: "Put back a charge you tossed",
     look: "Theme, layout, colours, sounds",
     advanced: "Testing tools",
   };
@@ -458,6 +463,8 @@ export function Settings({
       {group === "cards" && <CardsSettings settings={cardSettings} onSave={onCardSettingsChange} />}
 
       {group === "apps" && <ConnectedApps />}
+
+      {group === "tossed" && <RecentlyTossed onPutBack={onPutBack} />}
 
       {group === "alerts" && (
         <div className="space-y-2">

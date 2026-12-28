@@ -137,6 +137,8 @@ Only a hash of the token is stored; the plain token is shown on the device that 
   within 7 days. Everyone's data is separate; the AI allowance is shared. If someone forgets their password, reset it in
   the Supabase dashboard. Keep "Allow new users to sign up" **off**.
 
+Tossed something by mistake? ⚙️ → **Recently tossed** (or the link in the Inbox) keeps it for 30 days.
+
 ---
 
 ## Troubleshooting

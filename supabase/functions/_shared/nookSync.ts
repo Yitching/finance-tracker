@@ -1,7 +1,7 @@
 // What the nook endpoint does with each request, apart from the database itself.
 // Nothing here is Deno-only, so it can be tested with Node (see nookSync.test.ts).
 
-export type Row = { id: string; item: string; merchant: string | null; amount: number | null; spent_at: string };
+export type Row = { id: string; item: string; merchant: string | null; amount: number | null; spent_at: string; tossed?: boolean };
 
 export type NewRow = {
   item: string;
@@ -15,11 +15,12 @@ export type NewRow = {
 
 /** The signed-in person's expenses. */
 export type Store = {
+  /** Looks in Recently tossed too, so one that's put back is up to date. */
   find(externalId: string): Promise<Row | null>;
   /** False if it was already there. */
   insert(row: NewRow): Promise<boolean>;
-  update(id: string, patch: Partial<Row>): Promise<void>;
-  remove(id: string): Promise<void>;
+  update(row: Row, patch: Partial<Row>): Promise<void>;
+  remove(row: Row): Promise<void>;
   /** The name and category you gave this before, if you changed one. */
   remembered(title: string): Promise<{ display_name: string; category: string } | null>;
 };
@@ -67,7 +68,7 @@ export async function handle(body: unknown, store: Store, now = Date.now()): Pro
   const existing = await store.find(externalId);
 
   if (b.action === "delete") {
-    if (existing) await store.remove(existing.id);
+    if (existing) await store.remove(existing);
     return { status: 200, body: { ok: true } };
   }
   if (b.action !== "create" && b.action !== "update") return bad("Unknown action");
@@ -88,7 +89,7 @@ export async function handle(body: unknown, store: Store, now = Date.now()): Pro
       // Keep a name you gave it yourself.
       if (existing.item === existing.merchant) patch.item = title;
     }
-    if (Object.keys(patch).length) await store.update(existing.id, patch);
+    if (Object.keys(patch).length) await store.update(existing, patch);
     return { status: 200, body: { ok: true } };
   }
   if (b.action === "update") return { status: 200, body: { ok: true, gone: true } };

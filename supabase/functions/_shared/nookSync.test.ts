@@ -11,8 +11,8 @@ function fake(remembered: { display_name: string; category: string } | null = nu
   const store: Store = {
     find: async (x) => rows.find((r) => r.external_id === x) ?? null,
     insert: async (r) => (rows.push({ ...r, id: `row${rows.length}` }), true),
-    update: async (id, patch) => void Object.assign(rows.find((r) => r.id === id)!, patch),
-    remove: async (id) => void rows.splice(rows.findIndex((r) => r.id === id), 1),
+    update: async ({ id }, patch) => void Object.assign(rows.find((r) => r.id === id)!, patch),
+    remove: async ({ id }) => void rows.splice(rows.findIndex((r) => r.id === id), 1),
     remembered: async () => remembered,
   };
   return { rows, store, send: (body: unknown) => handle(body, store, NOW) };

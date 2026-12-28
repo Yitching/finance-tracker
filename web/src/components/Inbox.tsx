@@ -54,10 +54,11 @@ type Props = {
   onToss: (e: PendingExpense) => void;
   onKeepAll: () => void;
   onUpdate: (id: string, patch: Patch) => void;
+  onOpenTossed: () => void;
   onBack: () => void;
 };
 
-export function Inbox({ pending, duplicates, onKeep, onToss, onKeepAll, onUpdate, onBack }: Props) {
+export function Inbox({ pending, duplicates, onKeep, onToss, onKeepAll, onUpdate, onOpenTossed, onBack }: Props) {
   const [celebrate, setCelebrate] = useState(false);
   const hadItems = useRef(pending.length > 0);
 
@@ -117,6 +118,9 @@ export function Inbox({ pending, duplicates, onKeep, onToss, onKeepAll, onUpdate
       ) : (
         <InboxZero celebrate={celebrate} onBack={onBack} />
       )}
+      <button onClick={onOpenTossed} className="mx-auto mt-6 px-4 py-2 text-sm font-semibold text-accent">
+        Recently tossed
+      </button>
     </div>
   );
 }

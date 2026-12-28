@@ -27,13 +27,17 @@ function check(error: { message: string } | null) {
 
 function storeFor(userId: string): Store {
   const table = () => admin.from("expenses");
+  const tossed = () => admin.from("tossed_expenses");
   return {
     async find(externalId) {
       const { data, error } = await table()
         .select("id, item, merchant, amount, spent_at")
         .eq("user_id", userId).eq("external_id", externalId).maybeSingle();
       check(error);
-      return data;
+      if (data) return data;
+      const old = await tossed().select("expense").eq("user_id", userId).eq("external_id", externalId).limit(1).maybeSingle();
+      check(old.error);
+      return old.data ? { ...old.data.expense, tossed: true } : null;
     },
     async insert(row) {
       const { error } = await table().insert({ ...row, user_id: userId, status: "pending", raw_input: `nook: ${row.merchant}` });
@@ -41,11 +45,15 @@ function storeFor(userId: string): Store {
       check(error);
       return true;
     },
-    async update(id, patch) {
+    async update({ id, tossed: isTossed, ...expense }, patch) {
+      if (isTossed) {
+        check((await tossed().update({ expense: { id, ...expense, ...patch } }).eq("user_id", userId).eq("id", id)).error);
+        return;
+      }
       check((await table().update(patch).eq("user_id", userId).eq("id", id)).error);
     },
-    async remove(id) {
-      check((await table().delete().eq("user_id", userId).eq("id", id)).error);
+    async remove({ id, tossed: isTossed }) {
+      check((await (isTossed ? tossed() : table()).delete().eq("user_id", userId).eq("id", id)).error);
     },
     async remembered(title) {
       const { data } = await admin.rpc("lookup_merchant", { p_user_id: userId, p_merchant: title }).maybeSingle();
