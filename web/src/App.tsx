@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { savedUserId, supabase } from "./lib/supabase";
 import { useLedger, type Sent } from "./lib/useLedger";
 import { forgetCopies } from "./lib/ledgerCache";
-import { isOffline, serverMessage, whyFailed } from "./lib/net";
+import { failureKind, isOffline, serverMessage, whyFailed } from "./lib/net";
 import { keepSettingsSynced } from "./lib/saveSetting";
 import { entryLabel, type OutboxEntry } from "./lib/outbox";
 import { LoadNotice, WaitingList } from "./components/SyncNotice";
@@ -17,6 +17,8 @@ import { PeriodSummary, SummaryStrip } from "./components/Summary";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
+import { AnswerCard } from "./components/AnswerCard";
+import { looksLikeQuestion, type Answer } from "./lib/question";
 import { Settings, type SettingsGroup } from "./components/Settings";
 import { Insights } from "./components/Insights";
 import { periodContaining, periodFor, periodTitle, shiftPeriod, type Period } from "./lib/period";
@@ -106,6 +108,7 @@ function Home({ userId }: { userId: string }) {
     discard,
     requeue,
     addText,
+    ask,
     addReceipt,
     addStatement,
     getConfirmedRange,
@@ -127,6 +130,8 @@ function Home({ userId }: { userId: string }) {
   const [draft, setDraft] = useState<{ text: string; n: number } | null>(null);
   // Quick add, opened from the + button on tabs other than Home (where it's always there).
   const [adding, setAdding] = useState(false);
+  // The answer to the last question typed into the text box ("how much on grab?").
+  const [answer, setAnswer] = useState<{ question: string; answer: Answer } | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [askQueue, setAskQueue] = useAskQueue(userId);
   // The day new entries go on ("YYYY-MM-DD"); null = today. Stays until you clear it, for backfilling.
@@ -227,6 +232,7 @@ function Home({ userId }: { userId: string }) {
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
       setAdding(false);
+      setAnswer(null);
       const state = e.state as { view?: View; group?: SettingsGroup; fold?: string } | null;
       setSettingsAt({ group: state?.group ?? null, fold: state?.fold ?? null });
       setView(state?.view ?? "home");
@@ -237,6 +243,7 @@ function Home({ userId }: { userId: string }) {
 
   function open(v: View) {
     setAdding(false);
+    setAnswer(null);
     window.history.pushState({ view: v }, "");
     setSettingsAt({ group: null, fold: null });
     setView(v);
@@ -255,6 +262,7 @@ function Home({ userId }: { userId: string }) {
     if (tab === "trips") setOpenTripId(null);
     window.scrollTo({ top: 0 });
     setAdding(false);
+    setAnswer(null);
     if (tab === view) return;
     if (tab === "home") return goHome();
     if (view === "home") return open(tab);
@@ -605,6 +613,29 @@ function Home({ userId }: { userId: string }) {
 
   /** False = nothing was logged, so the text goes back in the box. */
   async function handleText(text: string): Promise<boolean> {
+    return looksLikeQuestion(text) ? handleQuestion(text) : handleExpenseText(text);
+  }
+
+  async function handleQuestion(text: string): Promise<boolean> {
+    setBusy(true);
+    try {
+      const found = await ask(text);
+      setToast(null);
+      setAnswer({ question: text, answer: found });
+      return true;
+    } catch (e) {
+      feedback("error");
+      showToast({
+        text: failureKind(e) === "offline" ? "Questions need a connection. Try again when you're online." : ((await serverMessage(e)) ?? "Couldn't answer that. Try again?"),
+      });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExpenseText(text: string): Promise<boolean> {
+    setAnswer(null);
     setBusy(true);
     try {
       const trip = logTrip?.id ?? null;
@@ -859,6 +890,22 @@ function Home({ userId }: { userId: string }) {
       item={askQueue[0].item}
       onSave={(n) => void handleAskedPrice(askQueue[0], n)}
       onSkip={() => setAskQueue((q) => q.slice(1))}
+    />
+  );
+  const answerCard = answer && (
+    <AnswerCard
+      question={answer.question}
+      answer={answer.answer}
+      onClose={() => setAnswer(null)}
+      onLogInstead={() => {
+        const { question } = answer;
+        void handleExpenseText(question).then((ok) => {
+          if (ok) return;
+          // Back into the box to fix.
+          setDraft({ text: question, n: Date.now() });
+          if (view !== "home") setAdding(true);
+        });
+      }}
     />
   );
   /** `after` runs once something has been logged: the other tabs close quick add then. */
@@ -1227,6 +1274,7 @@ function Home({ userId }: { userId: string }) {
           <div className="pointer-events-auto mx-auto max-w-lg space-y-2 px-4 pb-[max(env(safe-area-inset-bottom),1rem)] empty:hidden">
             {toastBar}
             {isTab(view) && askPrice}
+            {isTab(view) && !adding && answerCard}
             {isTab(view) && adding && (
               <div className="space-y-2">
                 <button
@@ -1240,7 +1288,7 @@ function Home({ userId }: { userId: string }) {
               </div>
             )}
           </div>
-          {isTab(view) && !adding && !askQueue[0] && (
+          {isTab(view) && !adding && !askQueue[0] && !answer && (
             <button
               onClick={() => setAdding(true)}
               aria-label="Add an expense"
@@ -1533,6 +1581,7 @@ function Home({ userId }: { userId: string }) {
             </div>
           ) : (
           <>
+          {answerCard}
           {askPrice}
           {quickAdd()}
           </>
