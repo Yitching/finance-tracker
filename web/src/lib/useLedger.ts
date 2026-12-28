@@ -3,6 +3,7 @@ import { readCopy, writeCopy, type LedgerCopy } from "./ledgerCache";
 import { failureKind, isOffline, must, OfflineError, serverMessage, within } from "./net";
 import { dropEntry, putEntry, readOutbox, type ItemEntry, type OutboxEntry, type TextEntry } from "./outbox";
 import { supabase } from "./supabase";
+import type { Answer } from "./question";
 import type { Expense, ExpensePatch, PendingExpense, Remembered } from "./types";
 
 const HISTORY_DAYS = 62;
@@ -346,6 +347,14 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     return () => window.clearInterval(t);
   }, [stuck, problem, refresh, flush]);
 
+  /** A question about your spending → an answer worked out from confirmed expenses. Saves nothing. */
+  const ask = useCallback(async (text: string) => {
+    if (isOffline()) throw new OfflineError();
+    const { data, error } = await within(supabase.functions.invoke<Answer>("ask-ledger", { body: { text } }), 25_000);
+    if (error || !data) throw error ?? new Error("No answer");
+    return data;
+  }, []);
+
   /** Receipt photo (base64 JPEG) → AI → pending rows in the Inbox. */
   const addReceipt = useCallback(
     async (image: string) => {
@@ -568,6 +577,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     discard,
     requeue,
     addText,
+    ask,
     addReceipt,
     addStatement,
     getConfirmedRange,
