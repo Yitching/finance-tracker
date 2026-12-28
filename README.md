@@ -78,6 +78,8 @@ npx supabase functions deploy parse-statement
 npx supabase functions deploy spending-insights
 # the phone posts here with its own token, not a Supabase login
 npx supabase functions deploy capture --no-verify-jwt
+npx supabase functions deploy nook --no-verify-jwt
+npx supabase functions deploy join --no-verify-jwt
 ```
 
 ### 3. Create your account (email + password)
@@ -125,6 +127,15 @@ In the app: ⚙️ → **Create phone token**, then follow the MacroDroid steps 
 Your phone POSTs each notification to `https://YOUR_PROJECT_REF.supabase.co/functions/v1/capture` with
 `Authorization: Bearer ll_…` and a plain-text body. If a tool can't set headers, `?token=ll_…` on the URL works too.
 Only a hash of the token is stored; the plain token is shown on the device that created it.
+
+### 7. Connected apps and inviting family
+- **nook:** ⚙️ → **Connected apps** → **Connect nook** makes a code to paste into nook (Home → Connected apps). What you
+  paid for the home then lands in your Inbox through the `nook` function, and follows later edits and deletes. Household
+  bills come out of the month; everything else counts towards its day. The code can only add, change and remove nook's own
+  entries, never read anything.
+- **Family:** the first account can make invite codes there too. Each creates one account (through the `join` function),
+  within 7 days. Everyone's data is separate; the AI allowance is shared. If someone forgets their password, reset it in
+  the Supabase dashboard. Keep "Allow new users to sign up" **off**.
 
 ---
 

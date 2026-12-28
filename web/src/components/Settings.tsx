@@ -16,6 +16,7 @@ import { applyTheme, savedTheme, type Theme } from "../lib/theme";
 import { periodContaining, periodRange, periodTitle, shiftPeriod, type PeriodEnds } from "../lib/period";
 import type { CustomCategory } from "../lib/customCategories";
 import type { CardSettings } from "../lib/cards";
+import { ConnectedApps } from "./ConnectedApps";
 import { CardsSettings } from "./CardsSettings";
 import { RecurringSettings } from "./RecurringSettings";
 import type { RecurringDraft, RecurringExpense } from "../lib/recurringExpenses";
@@ -57,12 +58,13 @@ const ordinal = (n: number) => {
   return `${n}${s}`;
 };
 
-export type SettingsGroup = "budget" | "cards" | "alerts" | "look" | "advanced";
+export type SettingsGroup = "budget" | "cards" | "alerts" | "apps" | "look" | "advanced";
 
 const GROUPS: Record<SettingsGroup, { emoji: string; title: string }> = {
   budget: { emoji: "💰", title: "Budget and pots" },
   cards: { emoji: "💳", title: "Cards" },
   alerts: { emoji: "📲", title: "Bank alerts" },
+  apps: { emoji: "🔗", title: "Connected apps" },
   look: { emoji: "🎨", title: "Look and sound" },
   advanced: { emoji: "🧪", title: "Advanced" },
 };
@@ -333,6 +335,7 @@ export function Settings({
     budget: `${moneyWhole(monthlyBudget)} this month, ${count(potCount, "pot")}`,
     cards: cardSettings.cards.length ? cardSettings.cards.map((c) => c.name).join(", ") : "None added yet",
     alerts: info === undefined ? "Phone and email capture" : info ? "Connected" : "Not set up",
+    apps: "nook, and inviting family",
     look: "Theme, layout, colours, sounds",
     advanced: "Testing tools",
   };
@@ -453,6 +456,8 @@ export function Settings({
       )}
 
       {group === "cards" && <CardsSettings settings={cardSettings} onSave={onCardSettingsChange} />}
+
+      {group === "apps" && <ConnectedApps />}
 
       {group === "alerts" && (
         <div className="space-y-2">

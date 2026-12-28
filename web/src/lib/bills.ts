@@ -28,7 +28,8 @@ export const holdsBack = (b: RecurringCandidate) => !b.inDaily && (b.key.startsW
  */
 export function billChecker(bills: RecurringCandidate[], daily: Set<string>) {
   const keys = new Set(bills.filter(holdsBack).map((b) => b.key));
-  return (e: Expense) => (e.recurring_id ? !daily.has(e.recurring_id) : keys.has(keyOf(e)));
+  // nook says which payments were household bills.
+  return (e: Expense) => e.source === "nook_bill" || (e.recurring_id ? !daily.has(e.recurring_id) : keys.has(keyOf(e)));
 }
 
 export function billsOutlook(bills: RecurringCandidate[], horizonDays = 30, now = new Date()): BillsOutlook {

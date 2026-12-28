@@ -7,7 +7,7 @@ import { nameKey, type RecurringCandidate } from "./recurring";
 import type { Expense } from "./types";
 
 /** Charges that arrive from your bank by themselves; repeating one would count it twice. */
-export const BANK_SOURCES = ["notification", "email", "statement"];
+export const BANK_SOURCES = ["notification", "email", "statement", "nook", "nook_bill"];
 
 /** "Repeat this" from the expense editor; null until the app provides it. */
 export const RepeatContext = createContext<((e: Expense, cadence: Cadence) => Promise<void>) | null>(null);

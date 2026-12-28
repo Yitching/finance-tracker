@@ -16,3 +16,10 @@ verify_jwt = true
 # The phone has no Supabase login; capture checks its own phone token instead.
 [functions.capture]
 verify_jwt = false
+
+# nook sends its own connect code; join checks an invite code. Neither has a login.
+[functions.nook]
+verify_jwt = false
+
+[functions.join]
+verify_jwt = false
