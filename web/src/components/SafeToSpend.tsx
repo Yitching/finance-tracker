@@ -23,6 +23,7 @@ export function SafeToSpend({
   onOpenBudget,
   committed = 0,
   isBill,
+  onManageBills,
   statementOut,
   recovery,
   target,
@@ -37,6 +38,8 @@ export function SafeToSpend({
   committed?: number;
   /** Bills count towards the month but not towards today. */
   isBill: (e: Expense) => boolean;
+  /** Where you choose which recurring expenses count in the day. */
+  onManageBills: () => void;
   /** "Statement's out" control, shown in the last week of a billing cycle. */
   statementOut?: ReactNode;
   /** Recovery plans: paying an over-budget month back over the next 1–3 months. */
@@ -132,7 +135,12 @@ export function SafeToSpend({
       <p className="mt-1 text-sm text-white">{line}</p>
 
       {s.billsToday > 0 && (
-        <p className="mt-1 text-xs text-white">{money(s.billsToday)} of bills today: counted in your month, not in today.</p>
+        <p className="mt-1 text-xs text-white">
+          {money(s.billsToday)} of bills today: counted in your month, not in today.{" "}
+          <button onClick={onManageBills} className="font-bold underline underline-offset-4">
+            Change
+          </button>
+        </p>
       )}
 
       {/* Over for the month: set what you'll spend each day until it ends (weekdays / weekends). */}

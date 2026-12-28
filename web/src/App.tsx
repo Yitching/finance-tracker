@@ -424,8 +424,12 @@ function Home({ userId }: { userId: string }) {
   );
   const committed = useMemo(() => committedUntil(outlook.upcoming, homePeriod.to), [outlook, homePeriod]);
   const isBill = useMemo(
-    () => billChecker(recurring.filter((b) => !billPrefs.prefs.hidden.includes(b.key))),
-    [recurring, billPrefs.prefs.hidden],
+    () =>
+      billChecker(
+        recurring.filter((b) => !billPrefs.prefs.hidden.includes(b.key)),
+        new Set(recurringApi.rules.filter((r) => r.in_daily).map((r) => r.id)),
+      ),
+    [recurring, recurringApi.rules, billPrefs.prefs.hidden],
   );
   // Bills on future days of the Spending calendar.
   const billsDue = useMemo(
@@ -1261,6 +1265,7 @@ function Home({ userId }: { userId: string }) {
         onOpenBudget={() => openBudget()}
         committed={committed}
         isBill={isBill}
+        onManageBills={() => openSettings("budget", "recurring")}
         recovery={recovery}
         target={{
           value: dailyTargets[homePeriod.key] ?? null,

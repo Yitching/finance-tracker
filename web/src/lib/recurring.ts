@@ -17,6 +17,8 @@ export type RecurringCandidate = {
   priceChange: number;
   nextDate: string;
   occurrences: number;
+  /** You chose to count it as spending on the day it's charged. */
+  inDaily?: boolean;
 };
 
 const DAY = 86_400_000;

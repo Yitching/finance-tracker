@@ -26,7 +26,7 @@ const LABEL: Record<Cadence, string> = { weekly: "Weekly", monthly: "Monthly", y
 /** Small accent pill under an expense name: "↻ Monthly". */
 export function RecurringTag({ cadence }: { cadence?: Cadence }) {
   return (
-    <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-semibold text-accent">
+    <span className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-accent/5 px-2 py-0.5 text-[11px] font-semibold text-accent">
       <RepeatIcon className="size-3" />
       {cadence ? LABEL[cadence] : "Recurring"}
     </span>

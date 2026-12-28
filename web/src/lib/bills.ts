@@ -17,14 +17,18 @@ export type BillsOutlook = {
 
 /**
  * Kept apart from day-to-day money: recurring expenses you set up, and spotted ones that are
- * monthly or longer. Spotted weekly ones are often groceries.
+ * monthly or longer. Spotted weekly ones are often groceries. Ones you set to count in your
+ * daily budget are ordinary spending.
  */
-export const holdsBack = (b: RecurringCandidate) => b.key.startsWith("rule:") || b.intervalDays >= 24;
+export const holdsBack = (b: RecurringCandidate) => !b.inDaily && (b.key.startsWith("rule:") || b.intervalDays >= 24);
 
-/** Is this expense a bill? Bills count towards the month, but not towards what you spend in a day. */
-export function billChecker(bills: RecurringCandidate[]) {
+/**
+ * Is this expense a bill? Bills count towards the month, but not towards what you spend in a day.
+ * `daily`: ids of the recurring expenses you want in your daily budget.
+ */
+export function billChecker(bills: RecurringCandidate[], daily: Set<string>) {
   const keys = new Set(bills.filter(holdsBack).map((b) => b.key));
-  return (e: Expense) => !!e.recurring_id || keys.has(keyOf(e));
+  return (e: Expense) => (e.recurring_id ? !daily.has(e.recurring_id) : keys.has(keyOf(e)));
 }
 
 export function billsOutlook(bills: RecurringCandidate[], horizonDays = 30, now = new Date()): BillsOutlook {
