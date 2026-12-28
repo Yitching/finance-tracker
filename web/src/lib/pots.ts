@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
-import { CATEGORIES, CATEGORY_EMOJI } from "./types";
 
 /**
  * Pots: mini-budgets inside the monthly cap.
@@ -25,7 +24,13 @@ export type Pot = {
   amount: number;
   /** Saving pots only: how much has been put in so far. */
   saved: number;
+  /** The first and last month ("YYYY-MM") it's in; absent = no limit. A Christmas pot can be in December alone. */
+  from?: string;
+  to?: string;
 };
+
+/** Is this pot in that month? */
+export const inMonth = (p: Pot, period: string) => (!p.from || p.from <= period) && (!p.to || p.to >= period);
 
 export const DEFAULT_POTS: Pot[] = [
   { id: "eating-out", name: "Eating out", emoji: "🍜", kind: "spend", category: "Food", amount: 350, saved: 0 },
@@ -34,13 +39,6 @@ export const DEFAULT_POTS: Pot[] = [
   { id: "furano", name: "Furano fun money", emoji: "✈️", kind: "save", category: null, amount: 500, saved: 0 },
 ];
 
-export const SAVE_EMOJIS = ["✈️", "🎿", "🏖️", "🎁", "💰", "🧳", "🏠", "🚗"];
-
-/** Emoji to use when a new spending pot doesn't pick one. */
-export function emojiForCategory(category: string): string {
-  return CATEGORY_EMOJI[category] ?? "🫙";
-}
-
 function isPot(value: unknown): value is Pot {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
@@ -48,8 +46,9 @@ function isPot(value: unknown): value is Pot {
   if (typeof p.name !== "string" || !p.name.trim()) return false;
   if (typeof p.emoji !== "string" || !p.emoji) return false;
   if (p.kind !== "spend" && p.kind !== "save") return false;
-  if (p.kind === "spend" && (typeof p.category !== "string" || !CATEGORIES.includes(p.category as (typeof CATEGORIES)[number]))) return false;
+  if (p.kind === "spend" && (typeof p.category !== "string" || !p.category)) return false;
   if (typeof p.amount !== "number" || !Number.isFinite(p.amount) || p.amount <= 0) return false;
+  if ([p.from, p.to].some((m) => m !== undefined && !(typeof m === "string" && /^\d{4}-\d{2}$/.test(m)))) return false;
   if (typeof p.saved !== "number" || !Number.isFinite(p.saved) || p.saved < 0) return false;
   return true;
 }
@@ -141,6 +140,8 @@ export type PotInPeriod = Pot & {
   only: boolean;
   /** The usual amount in this period (what it goes back to after a one-period change). */
   usual: number;
+  /** The pot itself is only in this period. */
+  single: boolean;
 };
 
 function usualFor(id: string, base: number, period: string, changes: PotChange[]) {
@@ -157,9 +158,11 @@ export function amountIn(id: string, base: number, period: string, changes: PotC
   return { amount: only ? only.amount : usual, only: !!only, usual };
 }
 
-/** Every pot with its amount for `period` ("YYYY-MM"). */
+/** The pots in `period` ("YYYY-MM"), with their amounts for it. */
 export function potsFor(pots: Pot[], period: string, changes: PotChange[]): PotInPeriod[] {
-  return pots.map((p) => ({ ...p, ...amountIn(p.id, p.amount, period, changes) }));
+  return pots
+    .filter((p) => inMonth(p, period))
+    .map((p) => ({ ...p, ...amountIn(p.id, p.amount, period, changes), single: p.from === period && p.to === period }));
 }
 
 /** Record a change; a new usual amount from a period replaces later one-period changes. */
@@ -169,9 +172,17 @@ export function applyPotChange(changes: PotChange[], change: PotChange): PotChan
   return [...next, change];
 }
 
-/** Undo a one-period change, or a new usual amount, set in `period`. */
-export const removePotChange = (changes: PotChange[], pot: string, period: string) =>
-  changes.filter((c) => !(c.pot === pot && c.period === period));
+/** Take a pot out of `period` and every later one. Months before that keep it; with none, it's deleted. */
+export function removePotFrom(pots: Pot[], changes: PotChange[], id: string, period: string, before: string) {
+  const pot = pots.find((p) => p.id === id);
+  if (!pot) return { pots, changes };
+  return inMonth(pot, before)
+    ? {
+        pots: pots.map((p) => (p.id === id ? { ...p, to: before } : p)),
+        changes: changes.filter((c) => c.pot !== id || c.period < period),
+      }
+    : { pots: pots.filter((p) => p.id !== id), changes: changes.filter((c) => c.pot !== id) };
+}
 
 const isChange = (v: unknown): v is PotChange => {
   const c = v as Record<string, unknown> | null;

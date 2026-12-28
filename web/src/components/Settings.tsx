@@ -14,7 +14,7 @@ import { isInstalledApp, useFrameRate } from "../lib/frameRate";
 import { dayLabel, money, moneyWhole, timeLabel } from "../lib/money";
 import { applyTheme, savedTheme, type Theme } from "../lib/theme";
 import { periodContaining, periodRange, periodTitle, shiftPeriod, type PeriodEnds } from "../lib/period";
-import { emojiForCategory, SAVE_EMOJIS, type Pot, type PotKind } from "../lib/pots";
+import type { CustomCategory } from "../lib/customCategories";
 import type { CardSettings } from "../lib/cards";
 import { CardsSettings } from "./CardsSettings";
 import { RecurringSettings } from "./RecurringSettings";
@@ -23,9 +23,9 @@ import { FeedbackSettings } from "./FeedbackSettings";
 import { CategoryColours } from "./CategoryColours";
 import { HomeLayoutSettings } from "./HomeLayoutSettings";
 import type { HomeLayout } from "../lib/homeLayout";
-import { DEFAULT_COLOURS, type PaletteColour } from "../lib/categoryStyle";
+import { type PaletteColour } from "../lib/categoryStyle";
 import { Icon } from "./Icons";
-import { CATEGORIES, CATEGORY_EMOJI, type MerchantRule } from "../lib/types";
+import { CATEGORY_EMOJI, type MerchantRule } from "../lib/types";
 import { ScreenHeader } from "./ScreenHeader";
 
 type TokenInfo = { user_id: string; created_at: string; last_used_at: string | null };
@@ -117,12 +117,14 @@ export function Settings({
   monthlyBudget,
   onOpenBudget,
   onStatementDayChange,
-  pots,
-  onPotsChange,
+  potCount,
   cardSettings,
   onCardSettingsChange,
   categoryColours,
   onCategoryColoursChange,
+  customCategories,
+  onCustomCategoriesChange,
+  potCategories,
   homeLayout,
   onHomeLayoutChange,
   onArrangeHome,
@@ -146,12 +148,16 @@ export function Settings({
   monthlyBudget: number;
   onOpenBudget: () => void;
   onStatementDayChange: (day: number | null) => Promise<void>;
-  pots: Pot[];
-  onPotsChange: (pots: Pot[]) => Promise<void>;
+  /** Pots in this month. */
+  potCount: number;
   cardSettings: CardSettings;
   onCardSettingsChange: (next: CardSettings) => Promise<void>;
   categoryColours: Record<string, PaletteColour>;
   onCategoryColoursChange: (next: Record<string, PaletteColour>) => Promise<void>;
+  customCategories: CustomCategory[];
+  onCustomCategoriesChange: (next: CustomCategory[]) => Promise<void>;
+  /** Categories a pot counts: those can\'t be removed. */
+  potCategories: string[];
   homeLayout: HomeLayout;
   onHomeLayoutChange: (next: HomeLayout) => Promise<void>;
   onArrangeHome: () => void;
@@ -177,64 +183,6 @@ export function Settings({
   const [log, setLog] = useState<LogEntry[]>([]);
   const [rescued, setRescued] = useState<number[]>([]);
   const [cycleError, setCycleError] = useState<string | null>(null);
-  // Pots are edited as a draft and saved as one list.
-  const [potsDraft, setPotsDraft] = useState<Pot[]>(pots);
-  const [potsError, setPotsError] = useState<string | null>(null);
-  const [newName, setNewName] = useState("");
-  const [newKind, setNewKind] = useState<PotKind>("spend");
-  const [newCategory, setNewCategory] = useState<string>("Food");
-  const [newEmoji, setNewEmoji] = useState(SAVE_EMOJIS[0]);
-  const [newAmount, setNewAmount] = useState("");
-  // Keep the draft in step when pots arrive from the server (or change after a save).
-  const [prevPots, setPrevPots] = useState(pots);
-  if (prevPots !== pots) {
-    setPrevPots(pots);
-    setPotsDraft(pots);
-  }
-
-  function addPot() {
-    setPotsError(null);
-    const name = newName.trim();
-    const amount = Number(newAmount);
-    if (!name) {
-      setPotsError("Give the pot a name.");
-      return;
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setPotsError("Enter an amount over $0.");
-      return;
-    }
-    const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `pot-${Date.now()}`;
-    const pot: Pot = {
-      id,
-      name,
-      emoji: newKind === "save" ? newEmoji : emojiForCategory(newCategory),
-      kind: newKind,
-      category: newKind === "spend" ? newCategory : null,
-      amount: Math.round(amount * 100) / 100,
-      saved: 0,
-    };
-    setPotsDraft((d) => [...d, pot]);
-    setNewName("");
-    setNewAmount("");
-  }
-
-  async function savePots() {
-    setPotsError(null);
-    if (potsDraft.some((p) => !p.name.trim() || !Number.isFinite(p.amount) || p.amount <= 0)) {
-      setPotsError("Every pot needs a name and an amount over $0.");
-      return;
-    }
-    if (potsDraft.some((p) => p.kind === "spend" && !p.category)) {
-      setPotsError("Every spending pot needs a category.");
-      return;
-    }
-    try {
-      await onPotsChange(potsDraft);
-    } catch {
-      setPotsError("Couldn't save that. Try again?");
-    }
-  }
   const current = periodContaining(statementDay, periodEnds);
   // The period before this one, if you ended it early: offer to undo.
   const endedEarly = shiftPeriod(current.key, -1, statementDay, periodEnds);
@@ -382,7 +330,7 @@ export function Settings({
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // What each group is set to now, so you often don't need to open it.
   const summary: Record<SettingsGroup, string> = {
-    budget: `${moneyWhole(monthlyBudget)} this month, ${count(pots.length, "pot")}`,
+    budget: `${moneyWhole(monthlyBudget)} this month, ${count(potCount, "pot")}`,
     cards: cardSettings.cards.length ? cardSettings.cards.map((c) => c.name).join(", ") : "None added yet",
     alerts: info === undefined ? "Phone and email capture" : info ? "Connected" : "Not set up",
     look: "Theme, layout, colours, sounds",
@@ -434,7 +382,7 @@ export function Settings({
           >
             <span className="min-w-0 flex-1">
               <span className="block font-bold">Budget by month</span>
-              <span className="block text-sm text-ink-soft">Your total and pots, for any month</span>
+              <span className="block text-sm text-ink-soft">Your total and every pot: add, edit or remove</span>
             </span>
             <span className="shrink-0 text-sm text-ink-soft tabular-nums">{moneyWhole(monthlyBudget)}</span>
             <Icon name="next" className="size-5 text-ink-faint" />
@@ -496,166 +444,6 @@ export function Settings({
                 </div>
               )}
               {cycleError && <p className="text-sm text-danger">{cycleError}</p>}
-            </section>
-          </Fold>
-          <Fold id="pots" title="Pots" value={count(pots.length, "pot")} open={openFold} onToggle={setOpenFold}>
-            <section className="space-y-3 rounded-3xl bg-card p-5 ring-1 ring-line">
-              <div>
-                <h2 className="text-lg font-semibold">🫙 Pots</h2>
-                <p className="mt-1 text-sm text-ink-soft">
-                  Smaller budgets inside your monthly one. A spending pot caps one category and fills from your real
-                  spending. A saving pot is a target you top up yourself. New amounts apply from this month onwards; to
-                  change just one month, use Budget by month.
-                </p>
-              </div>
-
-              {potsDraft.length === 0 ? (
-                <p className="rounded-xl bg-bg px-3 py-2 text-sm text-ink-soft">No pots yet. Add your first one below.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {potsDraft.map((pot) => (
-                    <li key={pot.id} className="space-y-2 rounded-2xl bg-bg p-3 ring-1 ring-line">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl">{pot.emoji}</span>
-                        <input
-                          value={pot.name}
-                          onChange={(e) =>
-                            setPotsDraft((d) => d.map((p) => (p.id === pot.id ? { ...p, name: e.target.value } : p)))
-                          }
-                          aria-label={`Name of pot ${pot.name}`}
-                          className="min-w-0 flex-1 rounded-lg bg-card px-2 py-1.5 text-sm font-semibold ring-1 ring-line"
-                        />
-                        <button
-                          onClick={() => {
-                            if (window.confirm(`Delete the "${pot.name}" pot?`)) {
-                              setPotsDraft((d) => d.filter((p) => p.id !== pot.id));
-                            }
-                          }}
-                          aria-label={`Delete pot ${pot.name}`}
-                          className="shrink-0 px-1 text-sm text-danger"
-                        >
-                          Delete
-                        </button>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                        <span className="rounded-full bg-card px-2 py-1 text-xs font-semibold ring-1 ring-line">
-                          {pot.kind === "spend" ? `Spending · ${pot.category}` : "Saving"}
-                        </span>
-                        <label className="flex items-center gap-1.5">
-                          <span className="text-ink-soft">{pot.kind === "spend" ? "Cap" : "Target"} $</span>
-                          <input
-                            type="number"
-                            min="1"
-                            step="1"
-                            inputMode="decimal"
-                            value={pot.amount}
-                            onChange={(e) =>
-                              setPotsDraft((d) =>
-                                d.map((p) => (p.id === pot.id ? { ...p, amount: Number(e.target.value) || 0 } : p)),
-                              )
-                            }
-                            aria-label={`${pot.kind === "spend" ? "Cap" : "Target"} for pot ${pot.name}`}
-                            className="w-24 rounded-lg bg-card px-2 py-1.5 ring-1 ring-line"
-                          />
-                        </label>
-                        {pot.kind === "save" && (
-                          <label className="flex items-center gap-1.5">
-                            <span className="text-ink-soft">Saved $</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1"
-                              inputMode="decimal"
-                              value={pot.saved}
-                              onChange={(e) =>
-                                setPotsDraft((d) =>
-                                  d.map((p) => (p.id === pot.id ? { ...p, saved: Math.max(0, Number(e.target.value) || 0) } : p)),
-                                )
-                              }
-                              aria-label={`Saved so far for pot ${pot.name}`}
-                              className="w-24 rounded-lg bg-card px-2 py-1.5 ring-1 ring-line"
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <div className="space-y-2 rounded-2xl bg-bg p-3 ring-1 ring-line">
-                <h3 className="text-sm font-semibold">Add a pot</h3>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    placeholder="Pot name, e.g. Coffee"
-                    aria-label="New pot name"
-                    className="min-w-0 flex-1 rounded-xl bg-card px-3 py-2 text-sm ring-1 ring-line"
-                  />
-                  <select
-                    value={newKind}
-                    onChange={(e) => setNewKind(e.target.value as PotKind)}
-                    aria-label="New pot type"
-                    className="rounded-xl bg-card px-2 py-2 text-sm ring-1 ring-line"
-                  >
-                    <option value="spend">Spending cap</option>
-                    <option value="save">Saving target</option>
-                  </select>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {newKind === "spend" ? (
-                    <select
-                      value={newCategory}
-                      onChange={(e) => setNewCategory(e.target.value)}
-                      aria-label="Category for the new pot"
-                      className="rounded-xl bg-card px-2 py-2 text-sm ring-1 ring-line"
-                    >
-                      {CATEGORIES.map((c) => (
-                        <option key={c}>{c}</option>
-                      ))}
-                    </select>
-                  ) : (
-                    <select
-                      value={newEmoji}
-                      onChange={(e) => setNewEmoji(e.target.value)}
-                      aria-label="Emoji for the new pot"
-                      className="rounded-xl bg-card px-2 py-2 text-sm ring-1 ring-line"
-                    >
-                      {SAVE_EMOJIS.map((e) => (
-                        <option key={e} value={e}>
-                          {e}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    inputMode="decimal"
-                    value={newAmount}
-                    onChange={(e) => setNewAmount(e.target.value)}
-                    placeholder={newKind === "spend" ? "Cap ($)" : "Target ($)"}
-                    aria-label={newKind === "spend" ? "Cap for the new pot" : "Target for the new pot"}
-                    className="w-32 min-w-0 flex-1 rounded-xl bg-card px-3 py-2 text-sm ring-1 ring-line"
-                  />
-                  <button
-                    onClick={addPot}
-                    className="shrink-0 rounded-xl bg-accent px-4 py-2 font-semibold text-on-accent active:scale-[0.98]"
-                  >
-                    Add
-                  </button>
-                </div>
-              </div>
-
-              <button
-                onClick={() => void savePots()}
-                className="w-full rounded-2xl bg-accent px-4 py-3 font-semibold text-on-accent active:scale-[0.98]"
-              >
-                Save pots
-              </button>
-              {potsError && <p className="text-sm text-danger">{potsError}</p>}
             </section>
           </Fold>
           <Fold id="recurring" title="Recurring expenses" value={recurringExpenses.length ? String(recurringExpenses.length) : "None yet"} open={openFold} onToggle={setOpenFold}>
@@ -921,8 +709,14 @@ export function Settings({
           <Fold id="layout" title="Home layout" value={homeLayout.hidden.length ? `${homeLayout.hidden.length} hidden` : "All showing"} open={openFold} onToggle={setOpenFold}>
             <HomeLayoutSettings layout={homeLayout} onChange={onHomeLayoutChange} onArrange={onArrangeHome} />
           </Fold>
-          <Fold id="colours" title="Category colours" value={CATEGORIES.some((c) => categoryColours[c] && categoryColours[c] !== DEFAULT_COLOURS[c]) ? "Custom" : "Default"} open={openFold} onToggle={setOpenFold}>
-            <CategoryColours colours={categoryColours} onChange={onCategoryColoursChange} />
+          <Fold id="colours" title="Categories" value={customCategories.length ? `${customCategories.length} of your own` : "Emoji and colours"} open={openFold} onToggle={setOpenFold}>
+            <CategoryColours
+              colours={categoryColours}
+              onChange={onCategoryColoursChange}
+              custom={customCategories}
+              onCustomChange={onCustomCategoriesChange}
+              usedByPots={potCategories}
+            />
           </Fold>
           <Fold id="sound" title="Sounds and vibration" value={""} open={openFold} onToggle={setOpenFold}>
             <FeedbackSettings />

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { CATEGORIES, CATEGORY_EMOJI } from "../lib/types";
+import { allCategories } from "../lib/customCategories";
+import { CATEGORY_EMOJI } from "../lib/types";
 
 export type Filters = {
   text: string;
@@ -42,7 +43,7 @@ export function SpendingFilters({
         className="w-full rounded-xl bg-bg px-3 py-2.5 outline-none ring-1 ring-line focus:ring-accent"
       />
       <div className="no-scrollbar -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1" role="group" aria-label="Filter by category">
-        {["", ...CATEGORIES].map((c) => (
+        {["", ...allCategories()].map((c) => (
           <button
             key={c || "all"}
             onClick={() => set({ category: c })}

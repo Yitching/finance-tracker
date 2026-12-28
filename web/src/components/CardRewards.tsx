@@ -11,6 +11,7 @@ import {
   type CardGroup,
   type CardProgress,
   type CardSettings,
+  bonusOnAll,
 } from "../lib/cards";
 import { CATEGORIES, CATEGORY_EMOJI, type Expense } from "../lib/types";
 import { Icon } from "./Icons";
@@ -198,7 +199,7 @@ function GroupRows({ groups }: { groups: CardGroup[] }) {
 function CardPanel({ p }: { p: CardProgress }) {
   const { card } = p;
   const hasBonus = card.bonusCategories.length > 0 && card.bonusRate > card.baseRate;
-  const where = card.bonusCategories.length === CATEGORIES.length ? "everything" : listed(card.bonusCategories);
+  const where = bonusOnAll(card) ? "everything" : listed(card.bonusCategories);
   const base = rateText(card, card.baseRate);
   const bonus = `${rateText(card, card.bonusRate)} on ${where}`;
   const capHit = p.bonusRoom === 0;
@@ -232,7 +233,7 @@ function CardPanel({ p }: { p: CardProgress }) {
           <dt className="shrink-0 font-bold">Now:</dt>
           <dd className="min-w-0">
             {hasBonus && p.unlocked && !capHit
-              ? `${bonus}${card.bonusCategories.length < CATEGORIES.length ? `, ${base} elsewhere` : ""}`
+              ? `${bonus}${!bonusOnAll(card) ? `, ${base} elsewhere` : ""}`
               : `${base} on everything`}
           </dd>
         </div>

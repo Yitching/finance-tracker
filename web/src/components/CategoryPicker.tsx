@@ -1,6 +1,8 @@
-import { CATEGORIES, CATEGORY_EMOJI } from "../lib/types";
+import { useContext, useState } from "react";
+import { AddCategoryContext, allCategories, guessEmoji, MAX_NAME } from "../lib/customCategories";
+import { CATEGORY_EMOJI } from "../lib/types";
 
-/** Horizontally scrolling category pills. `bleed` matches the parent's horizontal padding. */
+/** Horizontally scrolling category pills, ending in "+ New". `bleed` matches the parent's horizontal padding. */
 export function CategoryPicker({
   value,
   onChange,
@@ -10,20 +12,74 @@ export function CategoryPicker({
   onChange: (c: string) => void;
   bleed?: string;
 }) {
+  const add = useContext(AddCategoryContext);
+  const [name, setName] = useState<string | null>(null);
+  // Keep showing an expense's category even if you've since removed it from the list.
+  const options = allCategories();
+  if (value && !options.includes(value)) options.push(value);
+
+  function create() {
+    if (!add || !name?.trim()) return;
+    onChange(add(name));
+    setName(null);
+  }
+
   return (
-    <div className={`no-scrollbar flex gap-1.5 overflow-x-auto ${bleed}`}>
-      {CATEGORIES.map((c) => (
-        <button
-          key={c}
-          type="button"
-          onClick={() => onChange(c)}
-          className={`shrink-0 rounded-full px-3 py-1 text-sm ${
-            c === value ? "bg-accent text-on-accent" : "bg-card ring-1 ring-line"
-          }`}
-        >
-          {CATEGORY_EMOJI[c]} {c}
-        </button>
-      ))}
+    <div className="space-y-2">
+      <div className={`no-scrollbar flex gap-1.5 overflow-x-auto ${bleed}`}>
+        {options.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => onChange(c)}
+            aria-pressed={c === value}
+            className={`shrink-0 rounded-full px-3 py-1 text-sm ${
+              c === value ? "bg-accent text-on-accent" : "bg-card ring-1 ring-line"
+            }`}
+          >
+            {CATEGORY_EMOJI[c] ?? "📦"} {c}
+          </button>
+        ))}
+        {add && (
+          <button
+            type="button"
+            onClick={() => setName((n) => (n === null ? "" : null))}
+            aria-expanded={name !== null}
+            className="shrink-0 rounded-full px-3 py-1 text-sm font-bold text-accent ring-1 ring-line"
+          >
+            + New category
+          </button>
+        )}
+      </div>
+      {name !== null && (
+        <div className="flex items-center gap-2">
+          <span className="text-xl" aria-hidden>
+            {guessEmoji(name)}
+          </span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              create();
+            }}
+            maxLength={MAX_NAME}
+            placeholder="e.g. Christmas gifts"
+            aria-label="New category name"
+            autoFocus
+            className="min-w-0 flex-1 rounded-xl bg-card px-3 py-2 text-sm outline-none ring-1 ring-line focus:ring-accent"
+          />
+          <button
+            type="button"
+            onClick={create}
+            disabled={!name.trim()}
+            className="rounded-xl px-3 py-2 text-sm font-bold text-accent disabled:opacity-40"
+          >
+            Add
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -24,13 +24,14 @@ import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from 
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
 import { feedback } from "./lib/feedback";
+import { AddCategoryContext, existingCategory, guessEmoji, newCategory, useCustomCategories } from "./lib/customCategories";
 import { useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
 import { BudgetCard } from "./components/BudgetCard";
 import { PotsCard } from "./components/PotsCard";
 import { MonthlyBudget, PotRows } from "./components/MonthlyBudget";
 import { ScreenHeader } from "./components/ScreenHeader";
-import { amountIn, applyPotChange, BUDGET_ID, potsFor, usePotChanges, type Pot } from "./lib/pots";
+import { amountIn, BUDGET_ID, potsFor, usePotChanges } from "./lib/pots";
 import { SafeToSpend } from "./components/SafeToSpend";
 import { PaceChart } from "./components/PaceChart";
 import { SpendingCalendar } from "./components/SpendingCalendar";
@@ -137,13 +138,24 @@ function Home({ userId }: { userId: string }) {
   const [potChanges, setPotChanges] = usePotChanges();
   const budgetSet = (key: string) => amountIn(BUDGET_ID, baseBudget, key, potChanges).amount;
   // The month the budget screen opens on; null = the one you're in now.
-  const [budgetAt, setBudgetAt] = useState<string | null>(null);
-  function openBudget(key: string | null = null) {
-    setBudgetAt(key);
+  const [budgetAt, setBudgetAt] = useState<{ month: string | null; pot: string | null }>({ month: null, pot: null });
+  function openBudget(month: string | null = null, pot: string | null = null) {
+    setBudgetAt({ month, pot });
     open("budget");
   }
   const [cardSettings, setCardSettings] = useCardSettings();
   const [categoryColours, setCategoryColours] = useCategoryColours();
+  const [customCategories, setCustomCategories] = useCustomCategories();
+  /** "+ New category" in any picker: the name to use, which may be one you already have. */
+  function addCategory(name: string) {
+    const have = existingCategory(name);
+    if (have) return have;
+    const made = newCategory(name, guessEmoji(name));
+    setCustomCategories([...customCategories, made]).catch(() =>
+      showToast({ text: "Saved on this phone, but couldn't sync your category" }),
+    );
+    return made.name;
+  }
   const recurringApi = useRecurringExpenses(userId);
   // Trips: travel spending kept out of the month. While one is on, quick add logs into it
   // (the ✈️ switch above the input turns that off for a home bill).
@@ -437,26 +449,6 @@ function Home({ userId }: { userId: string }) {
     for (const e of rows) out[e.category] = (out[e.category] ?? 0) + e.amount;
     return out;
   };
-
-  /**
-   * Settings edits pots for this month onwards: a changed amount becomes a new usual amount
-   * from this month, so past months keep theirs. New pots and other edits save as before.
-   */
-  async function savePotsFromSettings(next: Pot[]) {
-    const before = new Map(homePots.map((p) => [p.id, p]));
-    let changes = potChanges;
-    const kept = next.map((p) => {
-      const old = before.get(p.id);
-      const base = pots.find((b) => b.id === p.id);
-      if (old && base && old.kind === "spend" && p.kind === "spend" && old.amount !== p.amount) {
-        changes = applyPotChange(changes, { pot: p.id, period: homePeriod.key, amount: p.amount, scope: "onwards" });
-        return { ...p, amount: base.amount };
-      }
-      return p;
-    });
-    await setPots(kept);
-    if (changes !== potChanges) await setPotChanges(changes);
-  }
 
   // Spending pots: what each category has used in the period you're in now.
   const homeSpentByCategory = useMemo(() => {
@@ -905,6 +897,7 @@ function Home({ userId }: { userId: string }) {
 
   if (view !== "home") {
     return (
+      <AddCategoryContext.Provider value={addCategory}>
       <CardsContext.Provider value={cardSettings.cards}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
@@ -1128,11 +1121,21 @@ function Home({ userId }: { userId: string }) {
               statementDay={statementDay}
               periodEnds={periodEnds}
               spendIn={async (p) => byCategory(await getConfirmedRange(p.from.toISOString(), p.to.toISOString()))}
-              startAt={budgetAt}
+              startAt={budgetAt.month}
+              startPot={budgetAt.pot}
               spendNow={homeSpentByCategory}
               base={baseBudget}
               payingBack={(key) => budgetFor(key, 0, recoveryPlans, overspendOf).off}
-              onEditPots={() => openSettings("budget", "pots")}
+              onPots={(next, said) => {
+                const before = { pots, changes: potChanges };
+                // Start every save at once: each keeps its own copy on this phone, so one failing can't lose another.
+                const set = (to: { pots: typeof pots; changes: typeof potChanges }) => Promise.all([setPots(to.pots), setPotChanges(to.changes)]);
+                feedback("keep");
+                Promise.all([next.category && setCustomCategories([...customCategories, next.category]), set(next)]).then(
+                  () => showToast({ text: said, undo: () => void set(before).catch(() => showToast({ text: "Couldn't undo that" })) }),
+                  () => showToast({ text: "Saved on this phone, but couldn't sync your pots" }),
+                );
+              }}
             />
           </div>
         ) : view === "cards" ? (
@@ -1173,8 +1176,10 @@ function Home({ userId }: { userId: string }) {
             }
             monthlyBudget={budgetSet(homePeriod.key)}
             onOpenBudget={() => openBudget()}
-            pots={homePots.map(({ only: _only, usual: _usual, ...p }) => p)}
-            onPotsChange={savePotsFromSettings}
+            potCount={homePots.length}
+            potCategories={pots.flatMap((p) => (p.category ? [p.category] : []))}
+            customCategories={customCategories}
+            onCustomCategoriesChange={setCustomCategories}
             cardSettings={cardSettings}
             onCardSettingsChange={setCardSettings}
             recurringExpenses={recurringApi.rules}
@@ -1231,6 +1236,7 @@ function Home({ userId }: { userId: string }) {
       </CadenceContext.Provider>
       </RepeatContext.Provider>
       </CardsContext.Provider>
+      </AddCategoryContext.Provider>
     );
   }
 
@@ -1280,6 +1286,7 @@ function Home({ userId }: { userId: string }) {
           );
         }}
         onManage={() => openBudget()}
+        onEdit={(id) => openBudget(null, id)}
       />
     ),
     chips: <Chips memory={memory} onTap={(m) => void handleChip(m)} />,
@@ -1297,7 +1304,8 @@ function Home({ userId }: { userId: string }) {
   };
 
   return (
-    <CardsContext.Provider value={cardSettings.cards}>
+    <AddCategoryContext.Provider value={addCategory}>
+      <CardsContext.Provider value={cardSettings.cards}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
       <TripsContext.Provider value={tripsApi.trips}>
@@ -1497,5 +1505,6 @@ function Home({ userId }: { userId: string }) {
       </CadenceContext.Provider>
       </RepeatContext.Provider>
       </CardsContext.Provider>
+      </AddCategoryContext.Provider>
   );
 }

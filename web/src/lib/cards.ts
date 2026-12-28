@@ -41,6 +41,10 @@ const EMPTY: CardSettings = { cards: [], mileValue: DEFAULT_MILE_VALUE };
 const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const capOrNull = (v: unknown) => v === null || (num(v) && (v as number) > 0);
 
+/** Every built-in category earns the bonus, so your own ones do too. */
+export const bonusOnAll = (card: Pick<Card, "bonusCategories">) => CATEGORIES.every((c) => card.bonusCategories.includes(c));
+const bonusOn = (card: Card, category: string) => card.bonusCategories.includes(category) || bonusOnAll(card);
+
 export function isCard(value: unknown): value is Card {
   if (!value || typeof value !== "object") return false;
   const c = value as Record<string, unknown>;
@@ -55,7 +59,7 @@ export function isCard(value: unknown): value is Card {
     num(c.baseRate) &&
     num(c.bonusRate) &&
     Array.isArray(c.bonusCategories) &&
-    c.bonusCategories.every((x) => CATEGORIES.includes(x as (typeof CATEGORIES)[number])) &&
+    c.bonusCategories.every((x) => typeof x === "string") &&
     capOrNull(c.bonusCap) &&
     capOrNull(c.minSpend)
   );
@@ -162,7 +166,7 @@ export const valuePerDollar = (card: Card, rate: number, mileValue: number) =>
 
 export function cardProgress(card: Card, rows: Expense[], mileValue: number): CardProgress {
   const spend = rows.reduce((s, e) => s + e.amount, 0);
-  const inBonus = rows.filter((e) => card.bonusCategories.includes(e.category)).reduce((s, e) => s + e.amount, 0);
+  const inBonus = rows.filter((e) => bonusOn(card, e.category)).reduce((s, e) => s + e.amount, 0);
   const bonusSpend = card.bonusCap === null ? inBonus : Math.min(inBonus, card.bonusCap);
   const unlocked = !card.minSpend || spend >= card.minSpend;
   const earnedAt = (bonusPays: boolean) => {
@@ -210,7 +214,7 @@ export function rankCards(
 ): CardPick[] {
   return progress
     .map(({ card, bonusRoom, unlocked }) => {
-      const bonusCategory = card.bonusCategories.includes(category) && card.bonusRate > card.baseRate;
+      const bonusCategory = bonusOn(card, category) && card.bonusRate > card.baseRate;
       const capHit = bonusCategory && bonusRoom !== null && bonusRoom <= 0;
       const onBonus = bonusCategory && !capHit && (unlocked || onceUnlocked);
       const rate = onBonus ? card.bonusRate : card.baseRate;
