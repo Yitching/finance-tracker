@@ -48,6 +48,8 @@ export function PotEditor({
   const [amount, setAmount] = useState(now ? String(now.amount) : "");
   const [saved, setSaved] = useState(String(pot?.saved ?? 0));
   const [scope, setScope] = useState<Scope>(firstScope);
+  // Take a pot that's in many months out of all but this one.
+  const [onlyHere, setOnlyHere] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const spend = kind === "spend";
@@ -65,7 +67,9 @@ export function PotEditor({
     !!pot && (name.trim() !== pot.name || face !== pot.emoji || (spend && chosen !== pot.category) || (!spend && (n !== pot.amount || Number(saved) !== pot.saved)));
   const button = !pot
     ? `Add ${spend ? forMonths(scope, monthName) : `from ${monthName} on`}`
-    : amountSet
+    : onlyHere
+      ? `Keep in ${monthName} only`
+      : amountSet
       ? `Save ${forMonths(scope, monthName)}`
       : detailsSet
         ? "Save for every month"
@@ -107,6 +111,14 @@ export function PotEditor({
       return onSave({ pots: [...pots, added], changes, category: made }, `${potName} added ${forMonths(spend ? scope : "onwards", monthName)}`);
     }
 
+    if (onlyHere) {
+      const here: Pot = { ...pot, name: potName, emoji: face, category: cat, amount: value, from: key, to: key };
+      return onSave(
+        { pots: pots.map((p) => (p.id === pot.id ? here : p)), changes: changes.filter((c) => c.pot !== pot.id), category: made },
+        `${potName} is now in ${monthName} only`,
+      );
+    }
+
     let next: Pot = { ...pot, name: potName, emoji: face, category: cat };
     let nextChanges = changes;
     if (!spend) next = { ...next, amount: value, saved: Math.round(savedN * 100) / 100 };
@@ -133,7 +145,7 @@ export function PotEditor({
 
   return (
     <Sheet label={pot ? `Edit ${pot.name}` : "Add a pot"} onClose={onClose} onSubmit={save}>
-      <div className="contents" onInput={() => setError(null)} onClick={() => setError(null)}>
+      <div className="space-y-4" onInput={() => setError(null)} onClick={() => setError(null)}>
       <h2 className="text-lg font-bold break-words">{pot ? `Edit ${pot.name}` : "Add a pot"}</h2>
 
       {!pot && (
@@ -273,6 +285,32 @@ export function PotEditor({
         )}
       </div>
 
+      {pot && spend && !single && (
+        <div className="space-y-2">
+          <h3 className={heading}>Months this pot is in</h3>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Months this pot is in">
+            {(
+              [
+                [false, pot.from || pot.to ? "Several months" : "Every month", "As it is now"],
+                [true, `${monthName} only`, "Leaves all other months"],
+              ] as const
+            ).map(([value, title, hint]) => (
+              <button
+                key={title}
+                type="button"
+                role="radio"
+                aria-checked={onlyHere === value}
+                onClick={() => setOnlyHere(value)}
+                className={`rounded-2xl px-4 py-2.5 text-left ring-1 ${onlyHere === value ? "ring-2 ring-accent" : "ring-line"}`}
+              >
+                <span className="block text-sm font-bold">{title}</span>
+                <span className="block text-xs text-ink-soft">{hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {spend && (
         <div className="space-y-2">
           <h3 className={heading}>Amount in {monthName}</h3>
@@ -287,6 +325,7 @@ export function PotEditor({
               className="w-full min-w-0 bg-transparent tabular-nums outline-none"
             />
           </label>
+          {!onlyHere && (
           <MonthScope
             scope={scope}
             onChange={setScope}
@@ -306,6 +345,7 @@ export function PotEditor({
                   : "The new usual amount. Earlier months keep theirs"
             }
           />
+          )}
         </div>
       )}
 
@@ -334,6 +374,20 @@ export function PotEditor({
             </button>
           ) : (
             <span />
+          )}
+          {hadBefore && (
+            <button
+              type="button"
+              onClick={() =>
+                onSave(
+                  { pots: pots.filter((p) => p.id !== pot!.id), changes: changes.filter((c) => c.pot !== pot!.id) },
+                  `${pot!.name} deleted from every month`,
+                )
+              }
+              className="py-2 text-sm font-medium text-danger"
+            >
+              Delete from every month
+            </button>
           )}
           {undoHere && (
             <button
