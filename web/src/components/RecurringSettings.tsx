@@ -123,6 +123,7 @@ export function RecurringSettings({
                     </span>
                     <span className="block text-xs text-ink-faint">
                       {r.paused ? "Paused" : next ? `Next: ${short(next)}` : "Ended"}
+                      {r.in_daily && " · in daily budget"}
                     </span>
                   </span>
                   <span className="shrink-0 font-bold tabular-nums">{money(r.amount)}</span>
@@ -214,6 +215,16 @@ export function RecurringSettings({
             onChange={(to_inbox) => setEditing({ ...editing, to_inbox })}
           />
           )}
+          <Toggle
+            label="Count in daily budget"
+            hint={
+              editing.in_daily
+                ? "It uses up Safe to spend on the day it's charged."
+                : "Off: it comes out of your month, and doesn't use up the day it's charged."
+            }
+            on={!!editing.in_daily}
+            onChange={(in_daily) => setEditing({ ...editing, in_daily })}
+          />
           {editing.id && (
             <Toggle label="Paused" on={editing.paused} onChange={(paused) => setEditing({ ...editing, paused })} />
           )}

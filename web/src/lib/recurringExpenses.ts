@@ -41,6 +41,8 @@ export type RecurringExpense = {
    * the app only labels matching charges as they arrive (and still shows it on the radar).
    */
   auto_add: boolean;
+  /** Counts as spending on the day it's charged. Off (or missing): it comes out of the month only. */
+  in_daily?: boolean;
   /** Every due date up to and including this one has been handled (or, when tracking, the
    *  date of the latest charge labelled). */
   logged_through: string | null;
@@ -123,6 +125,7 @@ export function asBill(rule: RecurringExpense): RecurringCandidate | null {
     priceChange: 0,
     nextDate: onDay(next).toISOString(),
     occurrences: 0,
+    inDaily: rule.in_daily,
   };
 }
 

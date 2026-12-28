@@ -224,7 +224,7 @@ export function BillsRadar({
         )}
       </section>
       <p className="px-1 text-xs text-ink-faint">
-        Monthly and longer bills are held back from Safe to spend. Hidden bills and seen price changes are kept on this
+        Recurring expenses you set up, and monthly or longer bills, are held back from Safe to spend unless you count them in your daily budget. Hidden bills and seen price changes are kept on this
         device.
         {onManageRecurring && (
           <>
