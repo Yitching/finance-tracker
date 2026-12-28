@@ -17,7 +17,8 @@
 // so the expense is dated when the email arrived and the same email is never added twice.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { aiConfigError, callTool, CATEGORIES, type Category } from "../_shared/ai.ts";
+import { aiConfigError, callTool } from "../_shared/ai.ts";
+import { categoriesFor, ownCategoriesNote } from "../_shared/categories.ts";
 import { cors, json } from "../_shared/http.ts";
 
 // Service role: the phone has no user session, so we look up the user from
@@ -36,10 +37,10 @@ type Verdict = {
   item: string | null;
   amount: number | null;
   currency: string | null;
-  category: Category;
+  category: string;
 };
 
-const classifyTool = {
+const classifyTool = (categories: string[]) => ({
   name: "classify_notification",
   description: "Classify one phone notification and, if it is spending, extract the charge.",
   input_schema: {
@@ -63,11 +64,11 @@ const classifyTool = {
         type: ["string", "null"],
         description: "ISO 4217 code of that amount, e.g. \"SGD\", \"JPY\", \"THB\". null when amount is null.",
       },
-      category: { type: "string", enum: CATEGORIES },
+      category: { type: "string", enum: categories },
     },
     required: ["kind", "merchant", "item", "amount", "currency", "category"],
   },
-};
+});
 
 const SYSTEM = `You read ONE phone notification or email, usually from a Singapore bank, card, payment, ride-hailing or shopping app, and decide whether it shows money the user just spent.
 kind:
@@ -251,9 +252,10 @@ Deno.serve(async (req) => {
     return json({ status: "ignored", reason: "repeat" });
   }
 
+  const categories = await categoriesFor(admin, userId);
   let verdict: Verdict | null;
   try {
-    verdict = await callTool<Verdict>(SYSTEM, text, classifyTool);
+    verdict = await callTool<Verdict>(SYSTEM + ownCategoriesNote(categories), text, classifyTool(categories));
   } catch (e) {
     console.error(e);
     await log("error", `AI: ${String(e).slice(0, 300)}`);
@@ -294,7 +296,7 @@ Deno.serve(async (req) => {
 
   const merchant = verdict.merchant?.trim() || null;
   let item = verdict.item?.trim() || merchant || "Card payment";
-  let category: string = CATEGORIES.includes(verdict.category) ? verdict.category : "Others";
+  let category: string = categories.includes(verdict.category) ? verdict.category : "Others";
 
   // Merchant memory: you renamed this merchant before, so use your name for it.
   if (merchant) {

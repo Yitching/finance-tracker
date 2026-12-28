@@ -6,13 +6,14 @@
 // The AI provider is configured in ../_shared/ai.ts.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { aiConfigError, callTool, CATEGORIES, type Category } from "../_shared/ai.ts";
+import { aiConfigError, callTool } from "../_shared/ai.ts";
+import { categoriesFor, ownCategoriesNote } from "../_shared/categories.ts";
 import { cors, json } from "../_shared/http.ts";
 
 type ParsedItem = {
   item: string;
   amount: number | null;
-  category: Category;
+  category: string;
   days_ago: number;
   note?: string | null;
 };
@@ -24,7 +25,7 @@ type Memory = {
   category: string;
 };
 
-const recordTool = {
+const recordTool = (categories: string[]) => ({
   name: "record_expenses",
   description: "Record every purchase mentioned in the user's message.",
   input_schema: {
@@ -44,7 +45,7 @@ const recordTool = {
               type: ["number", "null"],
               description: "Price in SGD. null if the user did not say and it is not a known item.",
             },
-            category: { type: "string", enum: CATEGORIES },
+            category: { type: "string", enum: categories },
             days_ago: {
               type: "integer",
               minimum: 0,
@@ -62,9 +63,9 @@ const recordTool = {
     },
     required: ["expenses"],
   },
-};
+});
 
-function buildSystemPrompt(memory: Memory[]) {
+function buildSystemPrompt(memory: Memory[], categories: string[]) {
   const known = memory.length
     ? memory
         .map((m) => `- ${m.display_name}: $${Number(m.last_amount).toFixed(2)} (${m.category})`)
@@ -76,14 +77,14 @@ The user may write in Singlish, shorthand or mixed languages ("kopi c kosong", "
 Currency is SGD. "5.5" or "5.50" or "$5.5" all mean 5.50.
 If an item has no price but matches a known item below, use the known price.
 If an item has no price and is unknown, set amount to null. Never invent prices.
-If the user says why or who a purchase was for ("grab 45 for mei and hubby", "dinner 80 treat parents"), put that in note and keep item short ("Grab", "Dinner"). Otherwise note is null.
+If the user says why or who a purchase was for ("grab 45 for mei and hubby", "dinner 80 treat parents"), put that in note and keep item short ("Grab", "Dinner"). Otherwise note is null.${ownCategoriesNote(categories)}
 Always answer by calling the record_expenses tool.
 Known items:
 ${known}`;
 }
 
-async function askAI(text: string, memory: Memory[]): Promise<ParsedItem[]> {
-  const out = await callTool<{ expenses?: ParsedItem[] }>(buildSystemPrompt(memory), text, recordTool);
+async function askAI(text: string, memory: Memory[], categories: string[]): Promise<ParsedItem[]> {
+  const out = await callTool<{ expenses?: ParsedItem[] }>(buildSystemPrompt(memory, categories), text, recordTool(categories));
   return out?.expenses ?? [];
 }
 
@@ -132,15 +133,18 @@ Deno.serve(async (req) => {
   if (!text) return json({ error: "Nothing to parse" }, 400);
   if (text.length > 500) return json({ error: "Keep it under 500 characters" }, 400);
 
-  const { data: memory } = await supabase
-    .from("price_memory")
-    .select("item_key, display_name, last_amount, category")
-    .order("use_count", { ascending: false })
-    .limit(150);
+  const [{ data: memory }, categories] = await Promise.all([
+    supabase
+      .from("price_memory")
+      .select("item_key, display_name, last_amount, category")
+      .order("use_count", { ascending: false })
+      .limit(150),
+    categoriesFor(supabase, userData.user.id),
+  ]);
 
   let parsed: ParsedItem[];
   try {
-    parsed = await askAI(text, (memory ?? []) as Memory[]);
+    parsed = await askAI(text, (memory ?? []) as Memory[], categories);
   } catch (e) {
     console.error(e);
     return json({ error: "Couldn't understand that, try again?" }, 502);
@@ -177,7 +181,7 @@ Deno.serve(async (req) => {
       continue;
     }
 
-    const category = CATEGORIES.includes(p.category) ? p.category : "Others";
+    const category = categories.includes(p.category) ? p.category : "Others";
     const daysAgo = Math.max(0, Math.min(60, p.days_ago ?? 0));
 
     rows.push({

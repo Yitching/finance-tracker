@@ -6,13 +6,14 @@
 // Body: { image: base64 (no data: prefix), mediaType: "image/jpeg" | "image/png" | "image/webp" }
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { aiConfigError, callTool, CATEGORIES, type Category } from "../_shared/ai.ts";
+import { aiConfigError, callTool } from "../_shared/ai.ts";
+import { categoriesFor, ownCategoriesNote } from "../_shared/categories.ts";
 import { cors, json } from "../_shared/http.ts";
 
 const MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BASE64 = 6_500_000; // ~5 MB of image, the Claude API limit
 
-type Line = { item: string; amount: number; category: Category };
+type Line = { item: string; amount: number; category: string };
 
 type Receipt = {
   is_receipt: boolean;
@@ -22,7 +23,7 @@ type Receipt = {
   lines: Line[];
 };
 
-const receiptTool = {
+const receiptTool = (categories: string[]) => ({
   name: "record_receipt",
   description: "Record the purchases on the receipt in the photo.",
   input_schema: {
@@ -42,7 +43,7 @@ const receiptTool = {
               type: "number",
               description: "Line price in SGD (quantity already multiplied). Negative for discounts.",
             },
-            category: { type: "string", enum: CATEGORIES },
+            category: { type: "string", enum: categories },
           },
           required: ["item", "amount", "category"],
         },
@@ -50,7 +51,7 @@ const receiptTool = {
     },
     required: ["is_receipt", "store", "date", "total", "lines"],
   },
-};
+});
 
 const SYSTEM = `You read photos of Singapore receipts and bills and list what was bought.
 - One line per purchased item, using the line price (quantity × unit price). Expand cryptic abbreviations into readable names ("CHKN RICE" → "Chicken Rice").
@@ -122,9 +123,10 @@ Deno.serve(async (req) => {
   if (!image || !MEDIA_TYPES.includes(mediaType)) return json({ error: "Send a JPEG, PNG or WebP photo" }, 400);
   if (image.length > MAX_BASE64) return json({ error: "That photo is too big" }, 413);
 
+  const categories = await categoriesFor(supabase, userData.user.id);
   let receipt: Receipt | null;
   try {
-    receipt = await callTool<Receipt>(SYSTEM, "Here's my receipt.", receiptTool, { mediaType, data: image });
+    receipt = await callTool<Receipt>(SYSTEM + ownCategoriesNote(categories), "Here's my receipt.", receiptTool(categories), { mediaType, data: image });
   } catch (e) {
     console.error(e);
     return json({ error: "Couldn't read that receipt, try again?" }, 502);
@@ -136,7 +138,7 @@ Deno.serve(async (req) => {
       .map((l) => ({
         item: String(l.item ?? "").trim(),
         amount: Number(l.amount),
-        category: CATEGORIES.includes(l.category) ? l.category : "Others",
+        category: categories.includes(l.category) ? l.category : "Others",
       }))
       .filter((l) => l.item && Number.isFinite(l.amount) && l.amount !== 0),
   ).filter((l) => l.amount > 0);
