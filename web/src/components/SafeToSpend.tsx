@@ -5,6 +5,9 @@ import { safeToSpend, tomorrowAllowance } from "../lib/safeToSpend";
 import type { Expense } from "../lib/types";
 import { targetOutlook, type DailyTarget } from "../lib/recovery";
 
+/** "$20" for whole amounts, "$12.50" otherwise. */
+const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
+
 /**
  * Home hero: one number, what you can still spend today and stay on budget.
  * Money left before today, spread over the days left, minus what you've logged today.
@@ -16,6 +19,8 @@ export function SafeToSpend({
   period,
   statementDay,
   budget,
+  nextBudget,
+  onOpenBudget,
   committed = 0,
   statementOut,
   recovery,
@@ -25,6 +30,9 @@ export function SafeToSpend({
   period: Period;
   statementDay: number | null;
   budget: number;
+  /** What the next period starts with; months can differ. */
+  nextBudget: number;
+  onOpenBudget: () => void;
   committed?: number;
   /** "Statement's out" control, shown in the last week of a billing cycle. */
   statementOut?: ReactNode;
@@ -74,19 +82,17 @@ export function SafeToSpend({
   const sub = over
     ? `Your next budget starts on ${nextStart}. Until then, every dollar adds to the overspend.`
     : s.budgetGone
-      ? `The rest of the budget is held for bills. A fresh ${money(budget)} starts on ${nextStart}.`
+      ? `The rest of the budget is held for bills. A fresh ${amt(nextBudget)} starts on ${nextStart}.`
       : overToday
         ? tomorrowShare !== null
           ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)} a day, a little lower to make up for it.`
-          : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${money(budget)} starts on ${nextStart}.`
+          : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${amt(nextBudget)} starts on ${nextStart}.`
         : s.spentToday > 0
           ? `You've logged ${money(s.spentToday)} of today's ${money(s.allowance)}.`
           : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
 
   // Over for the month, with a daily target: the headline becomes today's target, since
   // "how much is left this month" no longer helps. The overspend moves to the line below.
-  /** "$20" for whole amounts, "$12.50" otherwise. */
-  const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
   const goal = over && target?.value ? targetOutlook(target.value, period.to) : null;
   let label = "Safe to spend today";
   let headline: [string, string | null] = [big, suffix];
@@ -262,9 +268,13 @@ export function SafeToSpend({
 
       <div className="mt-3">
         <div className="flex items-baseline justify-between gap-2 text-xs text-white">
-          <span className="min-w-0 truncate">
+          <button
+            onClick={onOpenBudget}
+            aria-label={`${periodTitle(period, statementDay)}: ${moneyWhole(s.total)} of ${moneyWhole(budget)}. Change budget`}
+            className="-my-2 min-w-0 truncate py-2 text-left underline decoration-white/40 underline-offset-4"
+          >
             {periodTitle(period, statementDay)} · {moneyWhole(s.total)} of {moneyWhole(budget)}
-          </span>
+          </button>
           {s.projected !== null && (
             <span className="shrink-0 tabular-nums">On pace for {moneyWhole(s.projected)}</span>
           )}

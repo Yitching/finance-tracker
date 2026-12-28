@@ -32,7 +32,7 @@ export function PotsCard({
         <h2 className="text-xs font-bold tracking-wide text-ink-soft uppercase">Pots · {monthLabel}</h2>
         <span className="flex-1" />
         <button onClick={onManage} className="text-sm font-bold text-accent active:scale-95">
-          Manage
+          Edit by month
         </button>
       </div>
 

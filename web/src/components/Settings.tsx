@@ -14,7 +14,6 @@ import { isInstalledApp, useFrameRate } from "../lib/frameRate";
 import { dayLabel, money, moneyWhole, timeLabel } from "../lib/money";
 import { applyTheme, savedTheme, type Theme } from "../lib/theme";
 import { periodContaining, periodRange, periodTitle, shiftPeriod, type PeriodEnds } from "../lib/period";
-import { DEFAULT_BUDGET } from "../lib/settings";
 import { emojiForCategory, SAVE_EMOJIS, type Pot, type PotKind } from "../lib/pots";
 import type { CardSettings } from "../lib/cards";
 import { CardsSettings } from "./CardsSettings";
@@ -116,7 +115,7 @@ export function Settings({
   onPeriodEndsChange,
   statementOut,
   monthlyBudget,
-  onMonthlyBudgetChange,
+  onOpenBudget,
   onStatementDayChange,
   pots,
   onPotsChange,
@@ -143,8 +142,9 @@ export function Settings({
   onPeriodEndsChange: (ends: PeriodEnds) => Promise<void>;
   /** "Statement's out? Start a new budget", from App. */
   statementOut: ReactNode;
-  monthlyBudget: number | null;
-  onMonthlyBudgetChange: (budget: number | null) => Promise<void>;
+  /** This month's total. */
+  monthlyBudget: number;
+  onOpenBudget: () => void;
   onStatementDayChange: (day: number | null) => Promise<void>;
   pots: Pot[];
   onPotsChange: (pots: Pot[]) => Promise<void>;
@@ -177,8 +177,6 @@ export function Settings({
   const [log, setLog] = useState<LogEntry[]>([]);
   const [rescued, setRescued] = useState<number[]>([]);
   const [cycleError, setCycleError] = useState<string | null>(null);
-  const [budgetText, setBudgetText] = useState(() => String(monthlyBudget ?? DEFAULT_BUDGET));
-  const [budgetError, setBudgetError] = useState<string | null>(null);
   // Pots are edited as a draft and saved as one list.
   const [potsDraft, setPotsDraft] = useState<Pot[]>(pots);
   const [potsError, setPotsError] = useState<string | null>(null);
@@ -240,20 +238,6 @@ export function Settings({
   const current = periodContaining(statementDay, periodEnds);
   // The period before this one, if you ended it early: offer to undo.
   const endedEarly = shiftPeriod(current.key, -1, statementDay, periodEnds);
-
-  async function changeMonthlyBudget() {
-    setBudgetError(null);
-    const next = Number(budgetText);
-    if (!Number.isFinite(next) || next <= 0) {
-      setBudgetError("Enter a budget over $0.");
-      return;
-    }
-    try {
-      await onMonthlyBudgetChange(Math.round(next * 100) / 100);
-    } catch {
-      setBudgetError("Couldn't save that. Try again?");
-    }
-  }
 
   async function changeStatementDay(value: string) {
     setCycleError(null);
@@ -398,7 +382,7 @@ export function Settings({
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // What each group is set to now, so you often don't need to open it.
   const summary: Record<SettingsGroup, string> = {
-    budget: `${moneyWhole(monthlyBudget ?? DEFAULT_BUDGET)} a month, ${count(pots.length, "pot")}`,
+    budget: `${moneyWhole(monthlyBudget)} this month, ${count(pots.length, "pot")}`,
     cards: cardSettings.cards.length ? cardSettings.cards.map((c) => c.name).join(", ") : "None added yet",
     alerts: info === undefined ? "Phone and email capture" : info ? "Connected" : "Not set up",
     look: "Theme, layout, colours, sounds",
@@ -444,43 +428,17 @@ export function Settings({
 
       {group === "budget" && (
         <div className="space-y-2">
-          <Fold id="budget" title="Monthly budget" value={moneyWhole(monthlyBudget ?? DEFAULT_BUDGET)} open={openFold} onToggle={setOpenFold}>
-            <section className="space-y-3 rounded-3xl bg-card p-5 ring-1 ring-line">
-              <div>
-                <h2 className="text-lg font-semibold">💰 Monthly budget</h2>
-                <p className="mt-1 text-sm text-ink-soft">
-                  One amount for all your everyday spending each month, in SGD. Safe to spend and the Spending screen are
-                  worked out from it. Trips don't count.
-                </p>
-              </div>
-              <label className="block text-sm">
-                <span className="text-ink-soft">My monthly budget (SGD)</span>
-                <div className="mt-1 flex gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    inputMode="decimal"
-                    value={budgetText}
-                    onChange={(e) => setBudgetText(e.target.value)}
-                    className="min-w-0 flex-1 rounded-xl bg-bg px-3 py-2.5 ring-1 ring-line"
-                    aria-label="Monthly budget in SGD"
-                  />
-                  <button
-                    onClick={() => void changeMonthlyBudget()}
-                    className="shrink-0 rounded-xl bg-accent px-4 py-2.5 font-semibold text-on-accent active:scale-[0.98]"
-                  >
-                    Save
-                  </button>
-                </div>
-              </label>
-              <p className="rounded-xl bg-bg px-3 py-2 text-sm">
-                Current period: <b>{periodTitle(current, statementDay)}</b> · {periodRange(current)} ·{" "}
-                {money(monthlyBudget ?? DEFAULT_BUDGET)} for the whole period
-              </p>
-              {budgetError && <p className="text-sm text-danger">{budgetError}</p>}
-            </section>
-          </Fold>
+          <button
+            onClick={onOpenBudget}
+            className="flex w-full items-center gap-3 rounded-3xl bg-card px-5 py-4 text-left transition active:opacity-70"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block font-bold">Budget by month</span>
+              <span className="block text-sm text-ink-soft">Your total and pots, for any month</span>
+            </span>
+            <span className="shrink-0 text-sm text-ink-soft tabular-nums">{moneyWhole(monthlyBudget)}</span>
+            <Icon name="next" className="size-5 text-ink-faint" />
+          </button>
           <Fold id="period" title="Statement day" value={statementDay ? `The ${ordinal(statementDay)}` : "Calendar months"} open={openFold} onToggle={setOpenFold}>
             <section className="space-y-3 rounded-3xl bg-card p-5 ring-1 ring-line">
               <div>
@@ -547,7 +505,7 @@ export function Settings({
                 <p className="mt-1 text-sm text-ink-soft">
                   Smaller budgets inside your monthly one. A spending pot caps one category and fills from your real
                   spending. A saving pot is a target you top up yourself. New amounts apply from this month onwards; to
-                  change just one month, use Manage on Home.
+                  change just one month, use Budget by month.
                 </p>
               </div>
 

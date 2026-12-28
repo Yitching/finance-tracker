@@ -125,8 +125,11 @@ export function usePots() {
 
 // ── Month-by-month amounts ─────────────────────────────────────────────────────
 
+/** The whole month's budget changes by month exactly like a pot, so it's kept in the same list under this id. */
+export const BUDGET_ID = "@budget";
+
 /**
- * A change to a pot's amount: for one period only ("Just December"), or from a period
+ * A change to a pot's amount (or the whole budget's): for one period only ("Just December"), or from a period
  * onwards ("December onwards", a new usual amount). Earlier periods keep theirs, so a
  * month's pots never change after the fact.
  */
@@ -140,20 +143,23 @@ export type PotInPeriod = Pot & {
   usual: number;
 };
 
-function usualFor(pot: Pot, period: string, changes: PotChange[]) {
+function usualFor(id: string, base: number, period: string, changes: PotChange[]) {
   const latest = changes
-    .filter((c) => c.pot === pot.id && c.scope === "onwards" && c.period <= period)
+    .filter((c) => c.pot === id && c.scope === "onwards" && c.period <= period)
     .sort((a, b) => (a.period < b.period ? 1 : -1))[0];
-  return latest ? latest.amount : pot.amount;
+  return latest ? latest.amount : base;
+}
+
+/** What a pot (or the budget) comes to in `period`, starting from its amount before any changes. */
+export function amountIn(id: string, base: number, period: string, changes: PotChange[]) {
+  const usual = usualFor(id, base, period, changes);
+  const only = changes.find((c) => c.pot === id && c.scope === "only" && c.period === period);
+  return { amount: only ? only.amount : usual, only: !!only, usual };
 }
 
 /** Every pot with its amount for `period` ("YYYY-MM"). */
 export function potsFor(pots: Pot[], period: string, changes: PotChange[]): PotInPeriod[] {
-  return pots.map((p) => {
-    const usual = usualFor(p, period, changes);
-    const only = changes.find((c) => c.pot === p.id && c.scope === "only" && c.period === period);
-    return { ...p, amount: only ? only.amount : usual, only: !!only, usual };
-  });
+  return pots.map((p) => ({ ...p, ...amountIn(p.id, p.amount, period, changes) }));
 }
 
 /** Record a change; a new usual amount from a period replaces later one-period changes. */
