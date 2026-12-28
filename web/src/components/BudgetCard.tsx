@@ -17,6 +17,7 @@ export function BudgetCard({
   failed,
   onPrevious,
   onNext,
+  onChangeBudget,
   children,
 }: {
   total: number;
@@ -29,6 +30,8 @@ export function BudgetCard({
   onPrevious: () => void;
   /** Null on the current period: there's nothing after it yet. */
   onNext: (() => void) | null;
+  /** Open this month's budget to change it; absent on finished months. */
+  onChangeBudget?: () => void;
   /** Anything that belongs with the period, e.g. "back to this month". */
   children?: ReactNode;
 }) {
@@ -81,6 +84,11 @@ export function BudgetCard({
           <div className="mt-2 flex flex-wrap justify-between gap-x-3 text-sm text-ink-soft tabular-nums">
             <span>
               {Math.round(used * 100)}% of {moneyWhole(budget)}
+              {onChangeBudget && (
+                <button onClick={onChangeBudget} className="ml-2 font-bold text-accent">
+                  Change budget
+                </button>
+              )}
             </span>
             <span className={over ? "font-bold text-danger" : ""}>
               {over ? `${money(-remaining)} over` : `${money(remaining)} left`}

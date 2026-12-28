@@ -75,7 +75,10 @@ function cacheBudget(budget: number | null) {
   }
 }
 
-/** Monthly budget cap in SGD for the current spending period, all categories. Null until saved. Synced via user_settings. */
+/**
+ * The budget from before any month was changed, in SGD. Null if you never set one. Changes since
+ * are month by month (see `BUDGET_ID` in lib/pots.ts), so this one is only read.
+ */
 export function useMonthlyBudget() {
   const [budget, setBudget] = useState<number | null>(() => cachedBudget());
 
@@ -97,14 +100,7 @@ export function useMonthlyBudget() {
     };
   }, []);
 
-  const save = useCallback(async (next: number | null) => {
-    if (next !== null && (!Number.isFinite(next) || next <= 0)) return;
-    setBudget(next);
-    cacheBudget(next);
-    await saveSetting("monthly_budget", next);
-  }, []);
-
-  return [budget, save] as const;
+  return budget;
 }
 
 const ENDS_KEY = "lazy-ledger.period-ends";

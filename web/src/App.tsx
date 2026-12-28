@@ -28,9 +28,9 @@ import { useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
 import { BudgetCard } from "./components/BudgetCard";
 import { PotsCard } from "./components/PotsCard";
-import { PotRows, PotsPlanner } from "./components/PotsPlanner";
+import { MonthlyBudget, PotRows } from "./components/MonthlyBudget";
 import { ScreenHeader } from "./components/ScreenHeader";
-import { applyPotChange, potsFor, usePotChanges, type Pot } from "./lib/pots";
+import { amountIn, applyPotChange, BUDGET_ID, potsFor, usePotChanges, type Pot } from "./lib/pots";
 import { SafeToSpend } from "./components/SafeToSpend";
 import { PaceChart } from "./components/PaceChart";
 import { SpendingCalendar } from "./components/SpendingCalendar";
@@ -67,7 +67,7 @@ export default function App() {
 type Toast = { text: string; undo?: () => void; retry?: () => void };
 /** "How much was X?", with the day and trip X was logged for. */
 type Ask = { item: string; day: string | null; trip?: string | null };
-type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "pots";
+type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "budget";
 
 /** Unanswered price questions survive closing the app, or the item would be lost. */
 function useAskQueue(userId: string) {
@@ -130,11 +130,18 @@ function Home({ userId }: { userId: string }) {
   const [day, setDay] = useState<string | null>(null);
   const [statementDay, setStatementDay] = useStatementDay();
   const [periodEnds, setPeriodEnds] = usePeriodEnds();
-  const [monthlyBudget, setMonthlyBudget] = useMonthlyBudget();
-  const budget = monthlyBudget ?? DEFAULT_BUDGET;
+  // The budget before any month's changes; `budgetSet` gives a month's own.
+  const baseBudget = useMonthlyBudget() ?? DEFAULT_BUDGET;
   const [pots, setPots, addToPot] = usePots();
-  // Month-by-month pot amounts: a change for one month, or from a month onwards.
+  // Month-by-month amounts, for pots and the whole budget: a change for one month, or from a month onwards.
   const [potChanges, setPotChanges] = usePotChanges();
+  const budgetSet = (key: string) => amountIn(BUDGET_ID, baseBudget, key, potChanges).amount;
+  // The month the budget screen opens on; null = the one you're in now.
+  const [budgetAt, setBudgetAt] = useState<string | null>(null);
+  function openBudget(key: string | null = null) {
+    setBudgetAt(key);
+    open("budget");
+  }
   const [cardSettings, setCardSettings] = useCardSettings();
   const [categoryColours, setCategoryColours] = useCategoryColours();
   const recurringApi = useRecurringExpenses(userId);
@@ -324,14 +331,15 @@ function Home({ userId }: { userId: string }) {
   const overspendOf = (plan: RecoveryPlan): number => {
     const p = periodFor(plan.period, statementDay, periodEnds);
     // Only earlier plans can lower that period's budget, so this can't loop back to `plan`.
-    const { budget: b } = budgetFor(plan.period, budget, recoveryPlans, overspendOf);
+    const { budget: b } = budgetFor(plan.period, budgetSet(plan.period), recoveryPlans, overspendOf);
     return Math.max(0, Math.round((totalIn(p) - b) * 100) / 100);
   };
-  const homeBudget = budgetFor(homePeriod.key, budget, recoveryPlans, overspendOf);
+  const homeBudget = budgetFor(homePeriod.key, budgetSet(homePeriod.key), recoveryPlans, overspendOf);
   const homePlan = recoveryPlans.find((p) => p.period === homePeriod.key) ?? null;
   const homeOverspend = Math.max(0, totalIn(homePeriod) - homeBudget.budget);
   // Next period's budget without this period's own plan, to preview each choice.
-  const nextBase = budgetFor(homeNext.key, budget, recoveryPlans.filter((p) => p.period !== homePeriod.key), overspendOf).budget;
+  const nextBudget = budgetFor(homeNext.key, budgetSet(homeNext.key), recoveryPlans, overspendOf).budget;
+  const nextBase = budgetFor(homeNext.key, budgetSet(homeNext.key), recoveryPlans.filter((p) => p.period !== homePeriod.key), overspendOf).budget;
   const recovery = {
     off: homeBudget.off,
     plan: homePlan ? { months: homePlan.months, perMonth: homeOverspend / homePlan.months } : null,
@@ -947,11 +955,12 @@ function Home({ userId }: { userId: string }) {
               total={periodTotal}
               period={period}
               statementDay={statementDay}
-              budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget}
+              budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
               loading={!historyReady}
               failed={!historyReady && historyFailed}
               onPrevious={() => setPeriodKey(previous.key)}
               onNext={isCurrent ? null : () => setPeriodKey(shiftPeriod(period.key, 1, statementDay, periodEnds).key)}
+              onChangeBudget={isCurrent ? () => openBudget(period.key) : undefined}
             >
               {isCurrent ? (
                 statementDay && (
@@ -1050,7 +1059,7 @@ function Home({ userId }: { userId: string }) {
                   previousTitle={periodTitle(previous, statementDay)}
                   expenses={filteredHistory}
                 />
-                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budget, recoveryPlans, overspendOf).budget} />
+                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget} />
                 {pots.length > 0 && (
                   <section className="space-y-2">
                     <h2 className="px-1 text-sm font-bold text-ink-soft">Pots in {periodTitle(period, statementDay)}</h2>
@@ -1100,21 +1109,29 @@ function Home({ userId }: { userId: string }) {
               onUpdateExpense={handleUpdate}
             />
           </div>
-        ) : view === "pots" ? (
+        ) : view === "budget" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
-            <ScreenHeader title="Pots" subtitle="Month by month" onBack={goHome} />
-            <PotsPlanner
+            <ScreenHeader title="Budget by month" subtitle="Your total and your pots" onBack={goHome} />
+            <MonthlyBudget
               pots={pots}
               changes={potChanges}
-              onChanges={(next) => {
+              onChanges={(next, said) => {
+                const before = potChanges;
+                const set = (value: typeof next, ifNot: string, then?: () => void) =>
+                  void setPotChanges(value).then(then, () => showToast({ text: ifNot }));
                 feedback("keep");
-                setPotChanges(next).catch(() => showToast({ text: "Saved on this phone, but couldn't sync your pots" }));
+                set(next, "Saved on this phone, but couldn't sync your budget", () =>
+                  showToast({ text: said, undo: () => set(before, "Couldn't undo that") }),
+                );
               }}
               current={homePeriod}
               statementDay={statementDay}
               periodEnds={periodEnds}
               spendIn={async (p) => byCategory(await getConfirmedRange(p.from.toISOString(), p.to.toISOString()))}
-              budget={budget}
+              startAt={budgetAt}
+              spendNow={homeSpentByCategory}
+              base={baseBudget}
+              payingBack={(key) => budgetFor(key, 0, recoveryPlans, overspendOf).off}
               onEditPots={() => openSettings("budget", "pots")}
             />
           </div>
@@ -1154,8 +1171,8 @@ function Home({ userId }: { userId: string }) {
                 <StatementOut current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
               ) : null
             }
-            monthlyBudget={monthlyBudget}
-            onMonthlyBudgetChange={(b) => setMonthlyBudget(b)}
+            monthlyBudget={budgetSet(homePeriod.key)}
+            onOpenBudget={() => openBudget()}
             pots={homePots.map(({ only: _only, usual: _usual, ...p }) => p)}
             onPotsChange={savePotsFromSettings}
             cardSettings={cardSettings}
@@ -1230,6 +1247,8 @@ function Home({ userId }: { userId: string }) {
         period={homePeriod}
         statementDay={statementDay}
         budget={homeBudget.budget}
+        nextBudget={nextBudget}
+        onOpenBudget={() => openBudget()}
         committed={committed}
         recovery={recovery}
         target={{
@@ -1260,7 +1279,7 @@ function Home({ userId }: { userId: string }) {
             showToast({ text: "Saved on this phone, but couldn't sync your pots" }),
           );
         }}
-        onManage={() => open("pots")}
+        onManage={() => openBudget()}
       />
     ),
     chips: <Chips memory={memory} onTap={(m) => void handleChip(m)} />,
