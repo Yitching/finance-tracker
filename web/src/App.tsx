@@ -24,8 +24,8 @@ import { budgetFor, useDailyTargets, useRecoveryPlans, type RecoveryPlan } from 
 import { DEFAULT_BUDGET, useMonthlyBudget, usePeriodEnds, useStatementDay } from "./lib/settings";
 import { StatementOut } from "./components/StatementOut";
 import { feedback } from "./lib/feedback";
-import { AddCategoryContext, existingCategory, guessEmoji, newCategory, useCustomCategories } from "./lib/customCategories";
-import { useCategoryColours } from "./lib/categoryStyle";
+import { AddCategoryContext, existingCategory, newCategory, useCustomCategories } from "./lib/customCategories";
+import { type PaletteColour, useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
 import { BudgetCard } from "./components/BudgetCard";
 import { PotsCard } from "./components/PotsCard";
@@ -147,10 +147,10 @@ function Home({ userId }: { userId: string }) {
   const [categoryColours, setCategoryColours] = useCategoryColours();
   const [customCategories, setCustomCategories] = useCustomCategories();
   /** "+ New category" in any picker: the name to use, which may be one you already have. */
-  function addCategory(name: string) {
+  function addCategory(name: string, emoji: string, colour: PaletteColour) {
     const have = existingCategory(name);
     if (have) return have;
-    const made = newCategory(name, guessEmoji(name));
+    const made = newCategory(name, emoji, colour);
     setCustomCategories([...customCategories, made]).catch(() =>
       showToast({ text: "Saved on this phone, but couldn't sync your category" }),
     );

@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { money, moneyWhole } from "../lib/money";
-import { allCategories, EMOJIS, existingCategory, guessEmoji, MAX_NAME, newCategory, oneEmoji, type CustomCategory } from "../lib/customCategories";
+import { allCategories, existingCategory, guessEmoji, MAX_NAME, newCategory, suggestColour, type CustomCategory } from "../lib/customCategories";
 import { amountIn, applyPotChange, inMonth, removePotFrom, type Pot, type PotChange, type PotKind } from "../lib/pots";
 import type { PeriodKey } from "../lib/period";
+import type { PaletteColour } from "../lib/categoryStyle";
 import { CATEGORY_EMOJI } from "../lib/types";
+import { EmojiPicker, LookPicker, LookTile } from "./LookPicker";
 import { forMonths, MonthScope, Sheet, type Scope } from "./Sheet";
 
 const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
@@ -41,6 +43,9 @@ export function PotEditor({
   const [kind, setKind] = useState<PotKind>(pot?.kind ?? "spend");
   const [name, setName] = useState(pot?.name ?? "");
   const [emoji, setEmoji] = useState<string | null>(pot?.emoji ?? null);
+  // A new category's look: the pot's icon and a free colour, until you pick.
+  const [catEmoji, setCatEmoji] = useState<string | null>(null);
+  const [catColour, setCatColour] = useState<PaletteColour | null>(null);
   const [picking, setPicking] = useState(false);
   // null: nothing picked yet, so a new pot suggests a category with its own name.
   const [category, setCategory] = useState<string | null>(pot?.category ?? null);
@@ -57,7 +62,9 @@ export function PotEditor({
   const chosen = category ?? same ?? (pot ? null : NEW);
   const making = spend && chosen === NEW;
   const labelText = label ?? name;
-  const face = emoji ?? (chosen && chosen !== NEW && spend ? (CATEGORY_EMOJI[chosen] ?? guessEmoji(name)) : kind === "save" && !name ? "💰" : guessEmoji(name));
+  const face = emoji ?? (making && catEmoji ? catEmoji : chosen && chosen !== NEW && spend ? (CATEGORY_EMOJI[chosen] ?? guessEmoji(name)) : kind === "save" && !name ? "💰" : guessEmoji(name));
+  const catFace = catEmoji ?? face;
+  const catShade = catColour ?? suggestColour();
   const shares = spend && chosen ? pots.find((p) => p.id !== pot?.id && p.kind === "spend" && p.category === chosen && inMonth(p, key)) : undefined;
   const laterPlans = !!pot && changes.some((c) => c.pot === pot.id && c.period > key);
 
@@ -89,7 +96,7 @@ export function PotEditor({
         if (!labelText.trim()) return setError("Give the new category a name.");
         cat = existingCategory(labelText);
         if (!cat) {
-          made = newCategory(labelText, face);
+          made = newCategory(labelText, catFace, catShade);
           cat = made.name;
         }
       } else cat = chosen;
@@ -194,31 +201,8 @@ export function PotEditor({
           />
         </div>
         {picking && (
-          <div className="animate-fade-up flex flex-wrap gap-1 rounded-2xl bg-bg p-2" role="group" aria-label="Pick an emoji">
-            {EMOJIS.map((e) => (
-              <button
-                key={e}
-                type="button"
-                onClick={() => {
-                  setEmoji(e);
-                  setPicking(false);
-                }}
-                aria-label={e}
-                className={`grid size-10 place-items-center rounded-xl text-xl active:scale-90 ${e === face ? "bg-card ring-2 ring-accent" : ""}`}
-              >
-                {e}
-              </button>
-            ))}
-            <input
-              value=""
-              onChange={(e) => {
-                const typed = oneEmoji(e.target.value);
-                if (typed) setEmoji(typed);
-              }}
-              placeholder="or type any emoji"
-              aria-label="Type any emoji"
-              className="min-w-0 flex-1 basis-36 rounded-xl bg-card px-3 text-sm outline-none ring-1 ring-line"
-            />
+          <div className="animate-fade-up rounded-2xl bg-bg p-2">
+            <EmojiPicker value={face} onChange={setEmoji} label="Pot icon" />
           </div>
         )}
 
@@ -243,7 +227,9 @@ export function PotEditor({
             </div>
             {making && (
               <div className="space-y-1.5 rounded-2xl bg-bg p-3">
-                <label className="block text-sm text-ink-soft">
+                <div className="flex items-end gap-2">
+                  <LookTile emoji={catFace} colour={catShade} />
+                <label className="min-w-0 flex-1 text-sm text-ink-soft">
                   New category name
                   <input
                     value={labelText}
@@ -252,6 +238,12 @@ export function PotEditor({
                     className="mt-1 w-full rounded-xl bg-card px-3 py-2 text-base font-medium text-ink outline-none ring-1 ring-line focus:ring-accent"
                   />
                 </label>
+                </div>
+                {existingCategory(labelText) ? (
+                  <p className="text-sm text-ink-soft">You already have {existingCategory(labelText)}, so this will use it.</p>
+                ) : (
+                  <LookPicker emoji={catFace} colour={catShade} onEmoji={setCatEmoji} onColour={setCatColour} />
+                )}
                 <p className="text-xs text-ink-soft">
                   It starts empty. Pick it on an expense, or mention it as you type: “scarf 40 {(labelText.trim() || "Christmas gifts").toLowerCase()}”.
                 </p>
