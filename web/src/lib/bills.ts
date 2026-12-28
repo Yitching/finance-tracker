@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { startOfDay } from "./money";
-import type { RecurringCandidate } from "./recurring";
+import { keyOf, type RecurringCandidate } from "./recurring";
+import type { Expense } from "./types";
 
 const DAY = 86_400_000;
 
@@ -14,8 +15,17 @@ export type BillsOutlook = {
   missed: RecurringCandidate[];
 };
 
-/** Monthly or longer: steady enough to hold back from Safe to spend. Weekly ones are often groceries. */
-export const holdsBack = (b: RecurringCandidate) => b.intervalDays >= 24;
+/**
+ * Kept apart from day-to-day money: recurring expenses you set up, and spotted ones that are
+ * monthly or longer. Spotted weekly ones are often groceries.
+ */
+export const holdsBack = (b: RecurringCandidate) => b.key.startsWith("rule:") || b.intervalDays >= 24;
+
+/** Is this expense a bill? Bills count towards the month, but not towards what you spend in a day. */
+export function billChecker(bills: RecurringCandidate[]) {
+  const keys = new Set(bills.filter(holdsBack).map((b) => b.key));
+  return (e: Expense) => !!e.recurring_id || keys.has(keyOf(e));
+}
 
 export function billsOutlook(bills: RecurringCandidate[], horizonDays = 30, now = new Date()): BillsOutlook {
   const today = startOfDay(now).getTime();

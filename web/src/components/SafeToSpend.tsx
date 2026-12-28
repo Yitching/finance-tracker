@@ -22,6 +22,7 @@ export function SafeToSpend({
   nextBudget,
   onOpenBudget,
   committed = 0,
+  isBill,
   statementOut,
   recovery,
   target,
@@ -34,6 +35,8 @@ export function SafeToSpend({
   nextBudget: number;
   onOpenBudget: () => void;
   committed?: number;
+  /** Bills count towards the month but not towards today. */
+  isBill: (e: Expense) => boolean;
   /** "Statement's out" control, shown in the last week of a billing cycle. */
   statementOut?: ReactNode;
   /** Recovery plans: paying an over-budget month back over the next 1–3 months. */
@@ -52,7 +55,7 @@ export function SafeToSpend({
   /** Daily targets for the rest of an over-budget month (weekdays / weekends). */
   target?: { value: DailyTarget | null; onChange: (t: DailyTarget | null) => void };
 }) {
-  const s = useMemo(() => safeToSpend(expenses, period, budget, committed), [expenses, period, budget, committed]);
+  const s = useMemo(() => safeToSpend(expenses, period, budget, committed, isBill), [expenses, period, budget, committed, isBill]);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [extra, setExtra] = useState(0);
   const [planOpen, setPlanOpen] = useState(false);
@@ -101,7 +104,7 @@ export function SafeToSpend({
     const left = goal.today - s.spentToday;
     label = `Today's target · ${goal.weekend ? "weekend" : "weekday"}`;
     headline = left >= 0 ? [money(left), "left today"] : [`−${money(-left)}`, "over today's target"];
-    const endsOver = s.total - budget + Math.max(0, goal.rest - s.spentToday);
+    const endsOver = s.total + s.committed - budget + Math.max(0, goal.rest - s.spentToday);
     line = `${amt(target.value.weekday)} on weekdays, ${amt(target.value.weekend)} on weekends until ${nextStart}. You're ${money(s.total - budget)} over this month; sticking to it ends the month about ${moneyWhole(endsOver)} over.`;
   }
   const saveTarget = () => {
@@ -127,6 +130,10 @@ export function SafeToSpend({
         {headline[1] && <span className="text-base font-bold text-white">{headline[1]}</span>}
       </div>
       <p className="mt-1 text-sm text-white">{line}</p>
+
+      {s.billsToday > 0 && (
+        <p className="mt-1 text-xs text-white">{money(s.billsToday)} of bills today: counted in your month, not in today.</p>
+      )}
 
       {/* Over for the month: set what you'll spend each day until it ends (weekdays / weekends). */}
       {target && over && (

@@ -39,7 +39,7 @@ import { NO_FILTERS, SpendingFilters, type Filters } from "./components/Spending
 import { BillsRadar } from "./components/BillsRadar";
 import { findRecurring, nameKey, type RecurringCandidate } from "./lib/recurring";
 import { asBill, BANK_SOURCES, CadenceContext, describeCadence, linkExpenses, matchingOccurrences, nextDue, RepeatContext, useRecurringExpenses, type Cadence } from "./lib/recurringExpenses";
-import { billsOutlook, committedUntil, useBillPrefs } from "./lib/bills";
+import { billChecker, billsOutlook, committedUntil, useBillPrefs } from "./lib/bills";
 import { CardsContext, useCardSettings } from "./lib/cards";
 import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
@@ -423,6 +423,10 @@ function Home({ userId }: { userId: string }) {
     [recurring, billPrefs.prefs.hidden],
   );
   const committed = useMemo(() => committedUntil(outlook.upcoming, homePeriod.to), [outlook, homePeriod]);
+  const isBill = useMemo(
+    () => billChecker(recurring.filter((b) => !billPrefs.prefs.hidden.includes(b.key))),
+    [recurring, billPrefs.prefs.hidden],
+  );
   // Bills on future days of the Spending calendar.
   const billsDue = useMemo(
     () => outlook.upcoming.map((d) => ({ date: d.date, name: d.bill.name, amount: d.amount })),
@@ -1256,6 +1260,7 @@ function Home({ userId }: { userId: string }) {
         nextBudget={nextBudget}
         onOpenBudget={() => openBudget()}
         committed={committed}
+        isBill={isBill}
         recovery={recovery}
         target={{
           value: dailyTargets[homePeriod.key] ?? null,
