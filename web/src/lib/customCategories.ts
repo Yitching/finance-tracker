@@ -80,15 +80,17 @@ export const allCategories = (): string[] => [...CATEGORIES, ...current.map((c) 
 export const existingCategory = (name: string) =>
   allCategories().find((c) => c.toLowerCase() === name.trim().toLowerCase()) ?? null;
 
-/** A new one, in a colour your others don't use yet. */
-export function newCategory(name: string, emoji: string): CustomCategory {
+/** A colour your other categories don't use yet. */
+export function suggestColour(): PaletteColour {
   const order: PaletteColour[] = ["rose", "teal", "purple", ...PALETTE];
-  return {
-    name: name.trim().slice(0, MAX_NAME),
-    emoji,
-    colour: order.find((c) => !current.some((x) => x.colour === c)) ?? order[current.length % order.length],
-  };
+  return order.find((c) => !current.some((x) => x.colour === c)) ?? order[current.length % order.length];
 }
+
+export const newCategory = (name: string, emoji: string, colour: PaletteColour): CustomCategory => ({
+  name: name.trim().slice(0, MAX_NAME),
+  emoji,
+  colour,
+});
 
 const GUESSES: [RegExp, string][] = [
   [/christmas|xmas|gift|present/i, "🎁"],
@@ -110,7 +112,18 @@ const GUESSES: [RegExp, string][] = [
 ];
 export const guessEmoji = (name: string) => GUESSES.find(([re]) => re.test(name))?.[1] ?? "🏷️";
 
-export const EMOJIS = ["🎁", "🎄", "🎂", "🧧", "☕", "🍜", "🍻", "👗", "💅", "🐾", "🍼", "📚", "🏋️", "🎮", "🎬", "🏠", "🚗", "✈️", "🏖️", "🎿", "🧳", "💊", "💝", "💰", "🏷️"];
+export const EMOJIS = [
+  "🎁", "🎄", "🎂", "🧧", "💍", "🎉",
+  "☕", "🧋", "🍜", "🍰", "🍻", "🍎",
+  "👗", "👟", "💅", "💄", "💇", "👜",
+  "🐾", "🍼", "👨‍👩‍👧", "❤️", "💝", "🙏",
+  "📚", "🎓", "💻", "📱", "🎮", "🎬",
+  "🎵", "🎨", "📷", "🏋️", "⚽", "🧘",
+  "🏠", "🛋️", "🧹", "🌱", "🔧", "💡",
+  "🚗", "🚲", "⛽", "✈️", "🏖️", "🎿",
+  "🧳", "💊", "🦷", "💼", "💰", "📈",
+  "🛡️", "🎟️", "🏷️",
+];
 
 /** Just the first emoji of what was typed (one emoji can be several characters long). */
 export function oneEmoji(text: string) {
@@ -171,4 +184,4 @@ export function useCustomCategories() {
 }
 
 /** Make a category from any picker. Returns its name (or the existing one's). */
-export const AddCategoryContext = createContext<((name: string) => string) | null>(null);
+export const AddCategoryContext = createContext<((name: string, emoji: string, colour: PaletteColour) => string) | null>(null);

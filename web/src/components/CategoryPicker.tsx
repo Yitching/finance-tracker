@@ -1,5 +1,7 @@
 import { useContext, useState } from "react";
-import { AddCategoryContext, allCategories, guessEmoji, MAX_NAME } from "../lib/customCategories";
+import { AddCategoryContext, allCategories, existingCategory, guessEmoji, MAX_NAME, suggestColour } from "../lib/customCategories";
+import type { PaletteColour } from "../lib/categoryStyle";
+import { LookPicker, LookTile } from "./LookPicker";
 import { CATEGORY_EMOJI } from "../lib/types";
 
 /** Horizontally scrolling category pills, ending in "+ New". `bleed` matches the parent's horizontal padding. */
@@ -14,14 +16,26 @@ export function CategoryPicker({
 }) {
   const add = useContext(AddCategoryContext);
   const [name, setName] = useState<string | null>(null);
+  // null until you pick one: the suggestion follows the name.
+  const [emoji, setEmoji] = useState<string | null>(null);
+  const [colour, setColour] = useState<PaletteColour | null>(null);
+  const face = emoji ?? guessEmoji(name ?? "");
+  const shade = colour ?? suggestColour();
+  const have = existingCategory(name ?? "");
   // Keep showing an expense's category even if you've since removed it from the list.
   const options = allCategories();
   if (value && !options.includes(value)) options.push(value);
 
+  function close(next: string | null) {
+    setName(next);
+    setEmoji(null);
+    setColour(null);
+  }
+
   function create() {
     if (!add || !name?.trim()) return;
-    onChange(add(name));
-    setName(null);
+    onChange(add(name, face, shade));
+    close(null);
   }
 
   return (
@@ -43,7 +57,7 @@ export function CategoryPicker({
         {add && (
           <button
             type="button"
-            onClick={() => setName((n) => (n === null ? "" : null))}
+            onClick={() => close(name === null ? "" : null)}
             aria-expanded={name !== null}
             className="shrink-0 rounded-full px-3 py-1 text-sm font-bold text-accent ring-1 ring-line"
           >
@@ -52,10 +66,9 @@ export function CategoryPicker({
         )}
       </div>
       {name !== null && (
+        <div className="animate-fade-up space-y-2 rounded-2xl p-3 ring-1 ring-line">
         <div className="flex items-center gap-2">
-          <span className="text-xl" aria-hidden>
-            {guessEmoji(name)}
-          </span>
+          <LookTile emoji={face} colour={shade} />
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -78,6 +91,12 @@ export function CategoryPicker({
           >
             Add
           </button>
+        </div>
+          {have ? (
+            <p className="text-sm text-ink-soft">You already have {have}, so this will use it.</p>
+          ) : (
+            <LookPicker emoji={face} colour={shade} onEmoji={setEmoji} onColour={setColour} />
+          )}
         </div>
       )}
     </div>

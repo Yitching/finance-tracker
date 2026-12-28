@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { categoryChip, DEFAULT_COLOURS, PALETTE, type PaletteColour } from "../lib/categoryStyle";
-import { guessEmoji, newCategory, existingCategory, MAX_NAME, oneEmoji, type CustomCategory } from "../lib/customCategories";
+import { categoryChip, DEFAULT_COLOURS, type PaletteColour } from "../lib/categoryStyle";
+import { guessEmoji, newCategory, existingCategory, MAX_NAME, suggestColour, type CustomCategory } from "../lib/customCategories";
+import { ColourPicker, EmojiPicker, LookPicker, LookTile } from "./LookPicker";
 import { CATEGORIES, CATEGORY_EMOJI } from "../lib/types";
 
 /**
@@ -23,6 +24,11 @@ export function CategoryColours({
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
+  // null until you pick one: the suggestion follows the name.
+  const [emoji, setEmoji] = useState<string | null>(null);
+  const [colour, setColour] = useState<PaletteColour | null>(null);
+  const face = emoji ?? guessEmoji(name);
+  const shade = colour ?? suggestColour();
   const changed = Object.keys(colours).length > 0;
 
   function save(next: Record<string, PaletteColour>) {
@@ -41,8 +47,10 @@ export function CategoryColours({
     const text = name.trim();
     if (!text) return;
     if (existingCategory(text)) return setError(`You already have ${existingCategory(text)}.`);
-    saveCustom([...custom, newCategory(text, guessEmoji(text))]);
+    saveCustom([...custom, newCategory(text, face, shade)]);
     setName("");
+    setEmoji(null);
+    setColour(null);
   }
 
   function pick(category: string, colour: PaletteColour) {
@@ -91,35 +99,17 @@ export function CategoryColours({
                 />
               </button>
               {isOpen && (
-                <div className="animate-fade-up mt-2.5 flex flex-wrap gap-2 pl-12" role="radiogroup" aria-label={`${category} colour`}>
-                  {PALETTE.map((colour) => (
-                    <button
-                      key={colour}
-                      role="radio"
-                      aria-checked={colour === current}
-                      aria-label={colour}
-                      title={colour}
-                      onClick={() => pick(category, colour)}
-                      className={`size-8 rounded-full transition active:scale-90 ${
-                        colour === current ? "ring-2 ring-ink ring-offset-2 ring-offset-card" : ""
-                      }`}
-                      style={{ background: `var(--pal-${colour}-bar)` }}
-                    />
-                  ))}
+                <div className="animate-fade-up mt-2.5 space-y-2">
+                  {mine && (
+                    <>
+                      <p className="text-sm text-ink-soft">Icon</p>
+                      <EmojiPicker value={mine.emoji} onChange={(emoji) => edit(category, { emoji })} label={`Icon for ${category}`} />
+                      <p className="text-sm text-ink-soft">Colour</p>
+                    </>
+                  )}
+                  <ColourPicker value={current} onChange={(colour) => pick(category, colour)} label={`${category} colour`} />
                   {mine && (
                     <div className="mt-1 flex w-full flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-                      <label className="flex items-center gap-2 text-ink-soft">
-                        Emoji
-                        <input
-                          value={mine.emoji}
-                          onChange={(e) => {
-                            const typed = oneEmoji(e.target.value);
-                            if (typed) edit(category, { emoji: typed });
-                          }}
-                          aria-label={`Emoji for ${category}`}
-                          className="w-14 rounded-xl bg-bg px-2 py-1.5 text-center text-lg outline-none ring-1 ring-line focus:ring-accent"
-                        />
-                      </label>
                       {usedByPots.includes(category) ? (
                         <span className="text-ink-soft">A pot uses this, so it can't be removed.</span>
                       ) : (
@@ -147,8 +137,10 @@ export function CategoryColours({
           e.preventDefault();
           add();
         }}
-        className="flex gap-2"
+        className="space-y-2"
       >
+        <div className="flex items-center gap-2">
+        {name.trim() && <LookTile emoji={face} colour={shade} />}
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -160,6 +152,8 @@ export function CategoryColours({
         <button disabled={!name.trim()} className="rounded-xl bg-accent px-4 py-2 text-sm font-bold text-on-accent disabled:opacity-40">
           Add
         </button>
+        </div>
+        {name.trim() && !existingCategory(name) && <LookPicker emoji={face} colour={shade} onEmoji={setEmoji} onColour={setColour} />}
       </form>
       {error && <p className="text-sm text-danger">{error}</p>}
     </section>
