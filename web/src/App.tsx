@@ -1339,6 +1339,7 @@ function Home({ userId }: { userId: string }) {
         }
         subtitle={greeting}
         extra={
+          <>
           <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold text-ink-soft ring-1 ring-line">
             {daysLogged > 0 ? (
               <>
@@ -1350,6 +1351,23 @@ function Home({ userId }: { userId: string }) {
               </>
             )}
           </span>
+          {/* Always here, so an empty Inbox (and Recently tossed) can still be opened. */}
+          <button
+            onClick={() => open("inbox")}
+            aria-label={pending.length ? `Inbox, ${pending.length} to confirm` : "Inbox"}
+            className="relative grid size-10 place-items-center rounded-full text-ink ring-1 ring-line transition active:scale-95"
+          >
+            <Icon name="inbox" />
+            {pending.length > 0 && (
+              <span
+                aria-hidden
+                className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-on-accent tabular-nums"
+              >
+                {pending.length > 99 ? "99+" : pending.length}
+              </span>
+            )}
+          </button>
+          </>
         }
         active="home"
         onTab={switchTab}
