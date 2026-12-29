@@ -29,6 +29,7 @@ import { feedback } from "./lib/feedback";
 import { AddCategoryContext, existingCategory, newCategory, useCustomCategories } from "./lib/customCategories";
 import { type PaletteColour, useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
+import { safeToSpend } from "./lib/safeToSpend";
 import { BudgetCard } from "./components/BudgetCard";
 import { PotsCard } from "./components/PotsCard";
 import { MonthlyBudget, PotRows } from "./components/MonthlyBudget";
@@ -440,6 +441,11 @@ function Home({ userId }: { userId: string }) {
         new Set(recurringApi.rules.filter((r) => r.in_daily).map((r) => r.id)),
       ),
     [recurring, recurringApi.rules, billPrefs.prefs.hidden],
+  );
+  // Today's share and where the month is heading: worked out once, shown on Home, Spending and Insights.
+  const safe = useMemo(
+    () => safeToSpend(expenses, homePeriod, homeBudget.budget, committed, isBill),
+    [expenses, homePeriod, homeBudget.budget, committed, isBill],
   );
   // Bills on future days of the Spending calendar.
   const billsDue = useMemo(
@@ -1010,6 +1016,7 @@ function Home({ userId }: { userId: string }) {
               period={period}
               statementDay={statementDay}
               budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
+              safe={isCurrent ? safe : null}
               loading={!historyReady}
               failed={!historyReady && historyFailed}
               onPrevious={() => setPeriodKey(previous.key)}
@@ -1113,7 +1120,12 @@ function Home({ userId }: { userId: string }) {
                   previousTitle={periodTitle(previous, statementDay)}
                   expenses={filteredHistory}
                 />
-                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget} />
+                  <PaceChart
+                    expenses={periodExpenses}
+                    period={period}
+                    budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
+                    projected={isCurrent ? (safe?.projected ?? null) : null}
+                  />
                 {pots.length > 0 && (
                   <section className="space-y-2">
                     <h2 className="px-1 text-sm font-bold text-ink-soft">Pots in {periodTitle(period, statementDay)}</h2>
@@ -1128,7 +1140,7 @@ function Home({ userId }: { userId: string }) {
             )}
           </div>
         ) : view === "insights" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses}>
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses} projected={safe?.projected ?? null}>
               <BillsRadar
                 outlook={outlook}
                 hidden={hiddenBills}
@@ -1316,14 +1328,12 @@ function Home({ userId }: { userId: string }) {
   const homeSections: Record<HomeSectionId, ReactNode> = {
     safe: (
       <SafeToSpend
-        expenses={expenses}
+        safe={safe}
         period={homePeriod}
         statementDay={statementDay}
         budget={homeBudget.budget}
         nextBudget={nextBudget}
         onOpenBudget={() => openBudget()}
-        committed={committed}
-        isBill={isBill}
         onManageBills={() => openSettings("budget", "recurring")}
         recovery={recovery}
         target={{
@@ -1362,6 +1372,7 @@ function Home({ userId }: { userId: string }) {
     summary: <SummaryStrip expenses={expenses} onOpen={() => open("spending")} />,
     insights: (
       <InsightTeaser
+        projected={safe?.projected ?? null}
         nextBill={outlook.upcoming[0] ? { name: outlook.upcoming[0].bill.name, amount: outlook.upcoming[0].amount, date: outlook.upcoming[0].date } : null}
         onOpen={() => open("insights")}
       />

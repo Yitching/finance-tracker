@@ -68,12 +68,10 @@ export function buildFacts(rows: Row[], current: Period, previous: Period, now: 
 
   const total = sum(thisPeriod);
   const lastFullTotal = sum(lastFull);
-  // A straight-line projection; only meaningful once there are a few days of data.
-  const pace = elapsed >= 3 * DAY && now < current.to ? round((total / elapsed) * (current.to - current.from)) : null;
 
   return {
     period: { daysElapsed, daysTotal, ongoing: now < current.to },
-    totals: { thisPeriod: total, sameTimeLastPeriod: sum(lastSoFar), lastPeriodFull: lastFullTotal, projectedThisPeriod: pace },
+    totals: { thisPeriod: total, sameTimeLastPeriod: sum(lastSoFar), lastPeriodFull: lastFullTotal },
     categories: compareBy(thisPeriod, lastSoFar, (r) => r.category, (g) => g[0].category).sort(byChange),
     placesThatChangedMost: compareBy(thisPeriod, lastSoFar, placeOf, (g) => g[g.length - 1].item).sort(byChange).slice(0, 6),
     topPlacesThisPeriod: compareBy(thisPeriod, [], placeOf, (g) => g[g.length - 1].item).sort((a, b) => b.now - a.now).slice(0, 5)
@@ -94,7 +92,7 @@ const SYSTEM = `You write the one insight a person in Singapore sees when they o
 You get facts comparing this spending period with the same point of the last one ("sameTimeLastPeriod"), so comparisons are fair mid-period.
 
 Rules:
-- Use only numbers in the facts. You may round them, or add or subtract two of them. Never invent amounts, places or dates.
+- Use only numbers in the facts. You may round them, or add or subtract two of them. Never invent amounts, places or dates, and never predict where the period will end up.
 - The headline is the single most specific, noteworthy finding: usually the biggest change at a named place or category, otherwise a time-of-day or weekday/weekend habit, or an unusually large expense. Lead with the dollar amount.
 - Name the place or item ("Grab", "kopi"), not just the category, whenever the facts allow.
 - Highlights are up to 3 other findings, each different from the headline. tone "up" means spending more, "down" means spending less.
@@ -175,7 +173,8 @@ Deno.serve(async (req) => {
   const facts = buildFacts(rows, current, previous, now);
   const base = {
     period: { key: current.key, from: new Date(current.from).toISOString(), to: new Date(current.to).toISOString(), ...facts.period },
-    totals: facts.totals,
+    // The app works out "On pace for" itself; older copies of the app still read this field.
+    totals: { ...facts.totals, projectedThisPeriod: null },
   };
   if (!rows.length) {
     return json({ ...base, headline: "Nothing confirmed yet this period.", detail: "Log a few expenses and your first insight will show up here.", highlights: [], tip: null, generatedAt: null, cached: false });

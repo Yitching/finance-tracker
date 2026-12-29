@@ -10,10 +10,20 @@ const PAD = { l: 40, r: 10, t: 14, b: 22 };
 
 /**
  * Running total across the period against an even pace to the budget.
- * The current period also gets a dashed line to where you'll land at today's rate.
+ * The current period also gets a dashed line to where you'll land (`projected`, from safeToSpend).
  * Touch or hover the chart to read any day's running total.
  */
-export function PaceChart({ expenses, period, budget }: { expenses: Expense[]; period: Period; budget: number }) {
+export function PaceChart({
+  expenses,
+  period,
+  budget,
+  projected,
+}: {
+  expenses: Expense[];
+  period: Period;
+  budget: number;
+  projected: number | null;
+}) {
   const [hover, setHover] = useState<number | null>(null);
   const data = useMemo(() => {
     const days = periodDays(period);
@@ -28,11 +38,10 @@ export function PaceChart({ expenses, period, budget }: { expenses: Expense[]; p
     const cum: number[] = [];
     for (let i = 0; i < shown; i++) cum.push((cum[i - 1] ?? 0) + perDay[i]);
     const sum = cum[cum.length - 1] ?? 0;
-    const projected = left !== null && shown >= 3 ? (sum / shown) * days : null;
-    return { days, cum, total: sum, projected, current: left !== null };
+    return { days, cum, total: sum, current: left !== null };
   }, [expenses, period]);
 
-  const { days, cum, total, projected, current } = data;
+  const { days, cum, total, current } = data;
   const top = Math.max(budget, total, projected ?? 0) * 1.08 || 1;
   const step = niceStep(top / 3);
   const x = (day: number) => PAD.l + (day / days) * (W - PAD.l - PAD.r); // day 0 = period start
@@ -40,8 +49,9 @@ export function PaceChart({ expenses, period, budget }: { expenses: Expense[]; p
   const pts = [[0, 0], ...cum.map((v, i) => [i + 1, v])];
   const line = pts.map(([d, v]) => `${x(d).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
   const last = pts[pts.length - 1];
-  const pace = (budget / days) * (pts.length - 1);
-  const diff = pace - total;
+  // Bills land early, so a running month is judged by where it's heading, not by an even split of the days.
+  const landing = current ? projected : total;
+  const diff = landing === null ? null : budget - landing;
   const dateOf = (i: number) =>
     new Date(period.from.getFullYear(), period.from.getMonth(), period.from.getDate() + i).toLocaleDateString(
       "en-SG",
@@ -60,9 +70,10 @@ export function PaceChart({ expenses, period, budget }: { expenses: Expense[]; p
     <section className="animate-fade-up rounded-3xl bg-card p-5 shadow-sm ring-1 ring-line">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="font-bold">Pace</h2>
-        {cum.length > 0 && (
+        {diff !== null && (
           <span className={`text-sm font-semibold tabular-nums ${diff >= 0 ? "text-good" : "text-danger"}`}>
-            {money(Math.abs(diff))} {diff >= 0 ? "under" : "over"} even pace
+            {current ? "Heading " : ""}
+            {moneyWhole(Math.abs(diff))} {diff >= 0 ? "under" : "over"}
           </span>
         )}
       </div>
