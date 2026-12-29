@@ -20,7 +20,7 @@ export type SafeToSpend = {
   safeToday: number;
   /** Spent everything (or more) before today: nothing left to share out. */
   budgetGone: boolean;
-  /** Where the period lands at the current daily rate; null for the first two days (too noisy). */
+  /** Where the period lands: see `landing`. Null for the first two days (too noisy). */
   projected: number | null;
   /** Bills expected later this period, held back from the allowance. */
   committed: number;
@@ -28,6 +28,17 @@ export type SafeToSpend = {
 
 /** Days in a period. Rounded, so a DST shift elsewhere can't make it 29.96 days. */
 export const periodDays = (p: Period) => Math.round((p.to.getTime() - p.from.getTime()) / DAY);
+
+/**
+ * Where the period lands: everyday spending carries on at its daily rate, while bills and big
+ * one-offs (a tenth of the budget or more) count once, and bills still to come are added.
+ * Every "On pace for" in the app comes from here.
+ */
+function landing(everyday: number, once: number, committed: number, elapsed: number, daysTotal: number) {
+  // Nothing to go by yet, or too early to tell.
+  if (elapsed < 3 || everyday + once + committed <= 0) return null;
+  return once + committed + (everyday / elapsed) * daysTotal;
+}
 
 /**
  * "Safe to spend today" for the period you're in now, or null for any other period.
@@ -50,9 +61,11 @@ export function safeToSpend(
   let before = 0;
   let spentToday = 0;
   let billsToday = 0;
+  let once = 0;
   for (const e of expenses) {
     const t = new Date(e.spent_at).getTime();
     if (t < from || t >= to) continue;
+    if (isBill(e) || (budget > 0 && e.amount >= budget / 10)) once += e.amount;
     if (t < today) before += e.amount;
     else if (isBill(e)) billsToday += e.amount;
     else spentToday += e.amount;
@@ -71,7 +84,7 @@ export function safeToSpend(
     allowance,
     safeToday: allowance - spentToday,
     budgetGone: pool <= 0,
-    projected: elapsed >= 3 ? (total / elapsed) * daysTotal : null,
+    projected: landing(total - once, once, committed, elapsed, daysTotal),
     committed,
   };
 }

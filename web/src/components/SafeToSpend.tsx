@@ -1,8 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { money, moneyWhole } from "../lib/money";
 import { periodTitle, type Period } from "../lib/period";
-import { safeToSpend, tomorrowAllowance } from "../lib/safeToSpend";
-import type { Expense } from "../lib/types";
+import { tomorrowAllowance, type SafeToSpend as Safe } from "../lib/safeToSpend";
 import { targetOutlook, type DailyTarget } from "../lib/recovery";
 
 /** "$20" for whole amounts, "$12.50" otherwise. */
@@ -15,29 +14,24 @@ const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
  * share changes before you buy something.
  */
 export function SafeToSpend({
-  expenses,
+  safe: s,
   period,
   statementDay,
   budget,
   nextBudget,
   onOpenBudget,
-  committed = 0,
-  isBill,
   onManageBills,
   statementOut,
   recovery,
   target,
 }: {
-  expenses: Expense[];
+  safe: Safe | null;
   period: Period;
   statementDay: number | null;
   budget: number;
   /** What the next period starts with; months can differ. */
   nextBudget: number;
   onOpenBudget: () => void;
-  committed?: number;
-  /** Bills count towards the month but not towards today. */
-  isBill: (e: Expense) => boolean;
   /** Where you choose which recurring expenses count in the day. */
   onManageBills: () => void;
   /** "Statement's out" control, shown in the last week of a billing cycle. */
@@ -58,7 +52,6 @@ export function SafeToSpend({
   /** Daily targets for the rest of an over-budget month (weekdays / weekends). */
   target?: { value: DailyTarget | null; onChange: (t: DailyTarget | null) => void };
 }) {
-  const s = useMemo(() => safeToSpend(expenses, period, budget, committed, isBill), [expenses, period, budget, committed, isBill]);
   const [whatIfOpen, setWhatIfOpen] = useState(false);
   const [extra, setExtra] = useState(0);
   const [planOpen, setPlanOpen] = useState(false);

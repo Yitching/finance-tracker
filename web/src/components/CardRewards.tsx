@@ -25,17 +25,22 @@ const listed = (names: string[]) => {
   return n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
 };
 
-/** The one thing to do with your next purchase, and why. */
-function advice(now: CardGroup[], progress: CardProgress[], lastDay: string) {
+/**
+ * The one thing to do with your next purchase, and why. A minimum spend is only worth chasing
+ * with money you'd spend anyway, so one that needs more than `room` (what's left of the budget;
+ * null if there isn't one) is never suggested.
+ */
+function advice(now: CardGroup[], progress: CardProgress[], lastDay: string, room: number | null) {
   // The bonus closest to unlocking.
-  const [closest] = progress.filter((p) => !p.unlocked).sort((a, b) => a.toUnlock - b.toUnlock);
+  const [nearest] = progress.filter((p) => !p.unlocked).sort((a, b) => a.toUnlock - b.toUnlock);
+  const closest = nearest && (room === null || nearest.toUnlock <= room) ? nearest : undefined;
   const earning = now.filter((g) => g.pick.onBonus);
   const unlock = closest && `${closest.card.name} needs ${moneyWhole(Math.ceil(closest.toUnlock))} more by ${lastDay} to unlock its bonus.`;
 
   if (!earning.length && closest) {
     return {
       title: `Put your next purchases on ${closest.card.name}`,
-      why: `${progress.length > 1 ? "No bonus is unlocked yet, and this one is closest. " : ""}Spend ${moneyWhole(Math.ceil(closest.toUnlock))} more on it by ${lastDay} to earn ${rateText(closest.card, closest.card.bonusRate)}.`,
+      why: `${progress.length > 1 ? "No bonus is unlocked yet, and this one is closest. " : ""}It needs ${moneyWhole(Math.ceil(closest.toUnlock))} more by ${lastDay} to earn ${rateText(closest.card, closest.card.bonusRate)}. Use it for things you'd buy anyway.`,
     };
   }
   // Lead with the best rate; the biggest other group is "the rest".
@@ -47,6 +52,9 @@ function advice(now: CardGroup[], progress: CardProgress[], lastDay: string) {
     why: [
       `${top.pick.card.name} earns ${top.pick.rateLabel}${all ? "" : " there"} now${rest ? `, and ${next.pick.card.name} earns ${next.pick.rateLabel}` : ""}.`,
       unlock,
+      nearest &&
+        !closest &&
+        `Don't spend extra to unlock ${earning.length ? "another" : "a"} bonus: ${nearest.card.name} still needs ${moneyWhole(Math.ceil(nearest.toUnlock))}, and ${room ? `you have ${moneyWhole(Math.floor(room))} left in your budget` : "your budget is used up"}.`,
     ]
       .filter(Boolean)
       .join(" "),
@@ -62,6 +70,7 @@ export function CardRewards({
   expenses,
   period,
   statementDay,
+  room,
   onManage,
   onAssign,
 }: {
@@ -70,6 +79,8 @@ export function CardRewards({
   expenses: Expense[];
   period: Period;
   statementDay: number | null;
+  /** What's left of this period's budget; null if you haven't set one. */
+  room: number | null;
   onManage: () => void;
   /** Set which card paid for a charge ("none" for cash or PayNow). */
   onAssign: (id: string, card: string) => void;
@@ -111,7 +122,7 @@ export function CardRewards({
   const now = bestCards(CATEGORIES, progress, mileValue);
   const later = bestCards(CATEGORIES, progress, mileValue, true);
   const locked = progress.some((p) => !p.unlocked);
-  const { title, why } = advice(now, progress, lastDay);
+  const { title, why } = advice(now, progress, lastDay, room);
   const totalValue = progress.reduce((s, p) => s + p.value, 0);
   const anyMiles = cards.some((c) => c.unit === "miles");
 

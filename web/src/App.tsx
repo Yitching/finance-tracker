@@ -29,7 +29,9 @@ import { feedback } from "./lib/feedback";
 import { AddCategoryContext, existingCategory, newCategory, useCustomCategories } from "./lib/customCategories";
 import { type PaletteColour, useCategoryColours } from "./lib/categoryStyle";
 import { usePots } from "./lib/pots";
+import { safeToSpend } from "./lib/safeToSpend";
 import { BudgetCard } from "./components/BudgetCard";
+import { BudgetSetup } from "./components/BudgetSetup";
 import { PotsCard } from "./components/PotsCard";
 import { MonthlyBudget, PotRows } from "./components/MonthlyBudget";
 import { ScreenHeader } from "./components/ScreenHeader";
@@ -139,10 +141,13 @@ function Home({ userId }: { userId: string }) {
   const [statementDay, setStatementDay] = useStatementDay();
   const [periodEnds, setPeriodEnds] = usePeriodEnds();
   // The budget before any month's changes; `budgetSet` gives a month's own.
-  const baseBudget = useMonthlyBudget() ?? DEFAULT_BUDGET;
+  const [ownBudget, accountUnset, setOwnBudget] = useMonthlyBudget();
+  const baseBudget = ownBudget ?? DEFAULT_BUDGET;
   const [pots, setPots, addToPot] = usePots();
   // Month-by-month amounts, for pots and the whole budget: a change for one month, or from a month onwards.
   const [potChanges, setPotChanges] = usePotChanges();
+  // Nothing chosen yet: ask, rather than show a number you never picked.
+  const noBudget = accountUnset && !potChanges.some((c) => c.pot === BUDGET_ID);
   const budgetSet = (key: string) => amountIn(BUDGET_ID, baseBudget, key, potChanges).amount;
   // The month the budget screen opens on; null = the one you're in now.
   const [budgetAt, setBudgetAt] = useState<{ month: string | null; pot: string | null }>({ month: null, pot: null });
@@ -440,6 +445,22 @@ function Home({ userId }: { userId: string }) {
         new Set(recurringApi.rules.filter((r) => r.in_daily).map((r) => r.id)),
       ),
     [recurring, recurringApi.rules, billPrefs.prefs.hidden],
+  );
+  // Today's share and where the month is heading: worked out once, shown on Home, Spending and Insights.
+  const safe = useMemo(
+    () => safeToSpend(expenses, homePeriod, homeBudget.budget, committed, isBill),
+    [expenses, homePeriod, homeBudget.budget, committed, isBill],
+  );
+  const budgetSetup = (
+    <BudgetSetup
+      onSave={(amount) => {
+        feedback("target");
+        setOwnBudget(amount).then(
+          () => showToast({ text: `Budget set to ${moneyWhole(amount)} a month` }),
+          () => showToast({ text: "Saved on this phone, but couldn't sync your budget" }),
+        );
+      }}
+    />
   );
   // Bills on future days of the Spending calendar.
   const billsDue = useMemo(
@@ -1009,7 +1030,8 @@ function Home({ userId }: { userId: string }) {
               total={periodTotal}
               period={period}
               statementDay={statementDay}
-              budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
+              budget={noBudget ? null : budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
+              safe={isCurrent ? safe : null}
               loading={!historyReady}
               failed={!historyReady && historyFailed}
               onPrevious={() => setPeriodKey(previous.key)}
@@ -1113,7 +1135,14 @@ function Home({ userId }: { userId: string }) {
                   previousTitle={periodTitle(previous, statementDay)}
                   expenses={filteredHistory}
                 />
-                <PaceChart expenses={periodExpenses} period={period} budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget} />
+                {!noBudget && (
+                  <PaceChart
+                    expenses={periodExpenses}
+                    period={period}
+                    budget={budgetFor(period.key, budgetSet(period.key), recoveryPlans, overspendOf).budget}
+                    projected={isCurrent ? (safe?.projected ?? null) : null}
+                  />
+                )}
                 {pots.length > 0 && (
                   <section className="space-y-2">
                     <h2 className="px-1 text-sm font-bold text-ink-soft">Pots in {periodTitle(period, statementDay)}</h2>
@@ -1128,7 +1157,7 @@ function Home({ userId }: { userId: string }) {
             )}
           </div>
         ) : view === "insights" ? (
-          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses}>
+          <div className="flex flex-1 flex-col space-y-5 px-4 pb-28"><Insights expenses={expenses} projected={safe?.projected ?? null}>
               <BillsRadar
                 outlook={outlook}
                 hidden={hiddenBills}
@@ -1166,7 +1195,7 @@ function Home({ userId }: { userId: string }) {
         ) : view === "budget" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
             <ScreenHeader title="Budget by month" subtitle="Your total and your pots" onBack={goHome} />
-            <MonthlyBudget
+            {noBudget ? budgetSetup : <MonthlyBudget
               pots={pots}
               changes={potChanges}
               onChanges={(next, said) => {
@@ -1197,7 +1226,7 @@ function Home({ userId }: { userId: string }) {
                   () => showToast({ text: "Saved on this phone, but couldn't sync your pots" }),
                 );
               }}
-            />
+            />}
           </div>
         ) : view === "cards" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-28">
@@ -1206,6 +1235,7 @@ function Home({ userId }: { userId: string }) {
               expenses={homeExpenses}
               period={homePeriod}
               statementDay={statementDay}
+              room={noBudget || !safe ? null : Math.max(0, homeBudget.budget - safe.total)}
               onManage={() => openSettings("cards")}
               onAssign={(id, card) => handleUpdate(id, { card })}
             />
@@ -1240,7 +1270,7 @@ function Home({ userId }: { userId: string }) {
                 <StatementOut current={homePeriod} next={homeNext} statementDay={statementDay} onConfirm={endPeriodEarly} />
               ) : null
             }
-            monthlyBudget={budgetSet(homePeriod.key)}
+            monthlyBudget={noBudget ? null : budgetSet(homePeriod.key)}
             onOpenBudget={() => openBudget()}
             potCount={homePots.length}
             potCategories={pots.flatMap((p) => (p.category ? [p.category] : []))}
@@ -1314,16 +1344,16 @@ function Home({ userId }: { userId: string }) {
 
   // Home's sections, placed in the order you choose in Settings → Home layout.
   const homeSections: Record<HomeSectionId, ReactNode> = {
-    safe: (
+    safe: noBudget ? (
+      budgetSetup
+    ) : (
       <SafeToSpend
-        expenses={expenses}
+        safe={safe}
         period={homePeriod}
         statementDay={statementDay}
         budget={homeBudget.budget}
         nextBudget={nextBudget}
         onOpenBudget={() => openBudget()}
-        committed={committed}
-        isBill={isBill}
         onManageBills={() => openSettings("budget", "recurring")}
         recovery={recovery}
         target={{
@@ -1362,6 +1392,7 @@ function Home({ userId }: { userId: string }) {
     summary: <SummaryStrip expenses={expenses} onOpen={() => open("spending")} />,
     insights: (
       <InsightTeaser
+        projected={safe?.projected ?? null}
         nextBill={outlook.upcoming[0] ? { name: outlook.upcoming[0].bill.name, amount: outlook.upcoming[0].amount, date: outlook.upcoming[0].date } : null}
         onOpen={() => open("insights")}
       />

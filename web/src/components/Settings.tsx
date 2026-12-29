@@ -151,7 +151,8 @@ export function Settings({
   /** "Statement's out? Start a new budget", from App. */
   statementOut: ReactNode;
   /** This month's total. */
-  monthlyBudget: number;
+  /** Null until you've set one. */
+  monthlyBudget: number | null;
   onOpenBudget: () => void;
   onStatementDayChange: (day: number | null) => Promise<void>;
   /** Pots in this month. */
@@ -336,7 +337,7 @@ export function Settings({
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   // What each group is set to now, so you often don't need to open it.
   const summary: Record<SettingsGroup, string> = {
-    budget: `${moneyWhole(monthlyBudget)} this month, ${count(potCount, "pot")}`,
+    budget: `${monthlyBudget === null ? "No budget yet" : `${moneyWhole(monthlyBudget)} this month`}, ${count(potCount, "pot")}`,
     cards: cardSettings.cards.length ? cardSettings.cards.map((c) => c.name).join(", ") : "None added yet",
     alerts: info === undefined ? "Phone and email capture" : info ? "Connected" : "Not set up",
     apps: "nook, and inviting family",
@@ -392,7 +393,7 @@ export function Settings({
               <span className="block font-bold">Budget by month</span>
               <span className="block text-sm text-ink-soft">Your total and every pot: add, edit or remove</span>
             </span>
-            <span className="shrink-0 text-sm text-ink-soft tabular-nums">{moneyWhole(monthlyBudget)}</span>
+            <span className="shrink-0 text-sm text-ink-soft tabular-nums">{monthlyBudget === null ? "Not set" : moneyWhole(monthlyBudget)}</span>
             <Icon name="next" className="size-5 text-ink-faint" />
           </button>
           <Fold id="period" title="Statement day" value={statementDay ? `The ${ordinal(statementDay)}` : "Calendar months"} open={openFold} onToggle={setOpenFold}>

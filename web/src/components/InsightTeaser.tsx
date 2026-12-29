@@ -6,14 +6,16 @@ import { useInsight } from "../lib/insight";
  * the next bill due. Tap anywhere to open the full Insights screen.
  */
 export function InsightTeaser({
+  projected,
   nextBill,
   onOpen,
 }: {
+  /** The same "On pace for" as Safe to spend. */
+  projected: number | null;
   nextBill: { name: string; amount: number; date: Date } | null;
   onOpen: () => void;
 }) {
   const { result, busy } = useInsight();
-  const projected = result?.totals.projectedThisPeriod ?? null;
   const billWhen = nextBill ? dayLabel(nextBill.date.toISOString()) : "";
 
   return (

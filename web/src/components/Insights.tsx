@@ -65,10 +65,19 @@ function LocalAnalytics({ expenses }: { expenses: Expense[] }) {
 }
 
 /** `children` is the Bills radar, which App builds from a longer history. */
-export function Insights({ expenses, children }: { expenses: Expense[]; children?: ReactNode }) {
+export function Insights({
+  expenses,
+  projected,
+  children,
+}: {
+  expenses: Expense[];
+  /** The same "On pace for" as Safe to spend. */
+  projected: number | null;
+  children?: ReactNode;
+}) {
   return (
     <div className="space-y-5">
-      <InsightCard />
+      <InsightCard projected={projected} />
       {children}
       <LocalAnalytics expenses={expenses} />
     </div>
@@ -83,7 +92,7 @@ const TONE = {
 };
 
 /** The AI headline. Loads on open; the server caches it until your data or the day changes. */
-function InsightCard() {
+function InsightCard({ projected }: { projected: number | null }) {
   const { result, busy, error, load } = useInsight();
   const p = result?.period; const t = result?.totals;
   return <section className="animate-fade-up rounded-3xl bg-card p-5">
@@ -92,7 +101,7 @@ function InsightCard() {
     {!result && busy && <div className="mt-3 space-y-2"><div className="h-6 w-4/5 animate-pulse rounded bg-bg" /><div className="h-4 w-3/5 animate-pulse rounded bg-bg" /></div>}
     {result && <div className={`mt-2 space-y-4 ${busy ? "opacity-60" : ""}`}>
       <div><p className="text-lg font-semibold leading-snug">{result.headline}</p>{result.detail && <p className="mt-1 text-sm text-ink-soft">{result.detail}</p>}</div>
-      {t && t.thisPeriod > 0 && <div className="grid grid-cols-2 gap-3 text-sm"><div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">So far</div><div className="mt-0.5 font-bold tabular-nums">{money(t.thisPeriod)}</div><div className="text-xs text-ink-soft">{money(t.sameTimeLastPeriod)} same time last period</div></div>{t.projectedThisPeriod !== null ? <div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">On pace for</div><div className="mt-0.5 font-bold tabular-nums">{money(t.projectedThisPeriod)}</div><div className="text-xs text-ink-soft">{money(t.lastPeriodFull)} last period</div></div> : <div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">Last period</div><div className="mt-0.5 font-bold tabular-nums">{money(t.lastPeriodFull)}</div></div>}</div>}
+      {t && t.thisPeriod > 0 && <div className="grid grid-cols-2 gap-3 text-sm"><div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">So far</div><div className="mt-0.5 font-bold tabular-nums">{money(t.thisPeriod)}</div><div className="text-xs text-ink-soft">{money(t.sameTimeLastPeriod)} same time last period</div></div>{p?.ongoing && projected !== null ? <div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">On pace for</div><div className="mt-0.5 font-bold tabular-nums">{money(projected)}</div><div className="text-xs text-ink-soft">{money(t.lastPeriodFull)} last period</div></div> : <div className="rounded-2xl bg-bg p-3"><div className="text-xs text-ink-faint">Last period</div><div className="mt-0.5 font-bold tabular-nums">{money(t.lastPeriodFull)}</div></div>}</div>}
       {(result.highlights ?? []).length > 0 && <ul className="space-y-2 text-sm">{(result.highlights ?? []).map((h) => { const tone = TONE[h.tone] ?? TONE.neutral; return <li key={h.text} className="flex gap-2"><span className={`shrink-0 font-bold ${tone.className}`}>{tone.mark}</span><span>{h.text}</span></li>; })}</ul>}
       {result.tip && <p className="rounded-2xl bg-amber-100 p-3 text-sm dark:bg-amber-400/20"><span className="font-semibold">Try: </span>{result.tip}</p>}
     </div>}

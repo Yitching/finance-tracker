@@ -32,13 +32,6 @@ export type Pot = {
 /** Is this pot in that month? */
 export const inMonth = (p: Pot, period: string) => (!p.from || p.from <= period) && (!p.to || p.to >= period);
 
-export const DEFAULT_POTS: Pot[] = [
-  { id: "eating-out", name: "Eating out", emoji: "🍜", kind: "spend", category: "Food", amount: 350, saved: 0 },
-  { id: "groceries", name: "Groceries", emoji: "🛒", kind: "spend", category: "Groceries", amount: 200, saved: 0 },
-  { id: "fun", name: "Fun stuff", emoji: "🛍️", kind: "spend", category: "Shopping", amount: 250, saved: 0 },
-  { id: "furano", name: "Furano fun money", emoji: "✈️", kind: "save", category: null, amount: 500, saved: 0 },
-];
-
 function isPot(value: unknown): value is Pot {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
@@ -56,9 +49,8 @@ function isPot(value: unknown): value is Pot {
 function sanitize(value: unknown): Pot[] | null {
   if (!Array.isArray(value)) return null;
   const pots = value.filter(isPot);
-  // A stored list that lost everything is treated as "never set", so the
-  // defaults show instead of an empty screen.
-  return pots.length === value.length ? pots : pots.length ? pots : null;
+  // A stored list that lost everything is unreadable, not empty: leave what's on screen alone.
+  return value.length && !pots.length ? null : pots;
 }
 
 const POTS_KEY = "lazy-ledger.pots";
@@ -79,9 +71,9 @@ function cache(pots: Pot[]) {
   }
 }
 
-/** Pots, synced via user_settings. Defaults until you save your own. */
+/** Pots, synced via user_settings. None until you add your own. */
 export function usePots() {
-  const [pots, setPots] = useState<Pot[]>(() => cached() ?? DEFAULT_POTS);
+  const [pots, setPots] = useState<Pot[]>(() => cached() ?? []);
 
   useEffect(() => {
     let alive = true;
@@ -92,7 +84,7 @@ export function usePots() {
       .then(({ data, error }) => {
         if (!alive || error || isNewerHere("pots")) return; // e.g. migration not pushed yet: keep the cached value
         const next = sanitize(data?.pots);
-        if (next === null) return; // never set: keep defaults
+        if (next === null) return; // never set
         setPots(next);
         cache(next);
       });

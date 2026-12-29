@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 /** The AI headline from the spending-insights function (cached on the server until your data or the day changes). */
 export type InsightResponse = {
   period: { key: string; from: string; to: string; daysElapsed: number; daysTotal: number; ongoing: boolean };
-  totals: { thisPeriod: number; sameTimeLastPeriod: number; lastPeriodFull: number; projectedThisPeriod: number | null };
+  totals: { thisPeriod: number; sameTimeLastPeriod: number; lastPeriodFull: number };
   headline: string;
   detail: string;
   highlights: { text: string; tone: "up" | "down" | "neutral" }[];
