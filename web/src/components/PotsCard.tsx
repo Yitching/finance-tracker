@@ -9,7 +9,7 @@ import { categoryBar } from "../lib/categoryStyle";
  * overflows: brim-full of pink, lid popped, drips down the sides and a puddle that
  * spreads the further over you are. A saving jar fills
  * as you top it up, and turns green when it hits the target.
- * The liquid level is the money, so nobody has to read a percentage.
+ * The liquid level is the money; the figure on the jar always says what it is a share of.
  */
 export function PotsCard({
   pots,
@@ -106,7 +106,13 @@ function Jar({
           : `${moneyWhole(left)} left`;
   // Over budget: the jar is brim-full and spilling; the puddle grows with how far over.
   const fill = over ? 1 : Math.min(1, level);
-  const shownPct = over ? Math.round((spent / pot.amount) * 100) : Math.round(fill * 100);
+  // A spending jar's figure is what's left, like its liquid; over, it's how far over.
+  const share = (n: number) => `${Math.round((n / pot.amount) * 100)}%`;
+  const [figure, word] = save
+    ? [share(Math.min(pot.saved, pot.amount)), "saved"]
+    : over
+      ? [share(-left), "over"]
+      : [share(left), "left"];
   const spread = over ? 4 + Math.min(1, -left / pot.amount) * 12 : 0;
   const label = save
     ? `${pot.name}: ${money(pot.saved)} saved of ${money(pot.amount)}`
@@ -144,7 +150,7 @@ function Jar({
               fill > 0.25 ? "text-[#231a12]" : "text-ink"
             }`}
           >
-            {shownPct}%
+            {figure} <span className="text-[11px]">{word}</span>
           </div>
           <div className="absolute inset-x-0 top-2 text-lg">{pot.emoji}</div>
         </div>
