@@ -1218,6 +1218,7 @@ function Home({ userId }: { userId: string }) {
               expenses={homeExpenses}
               period={homePeriod}
               statementDay={statementDay}
+              room={safe ? Math.max(0, homeBudget.budget - safe.total) : null}
               onManage={() => openSettings("cards")}
               onAssign={(id, card) => handleUpdate(id, { card })}
             />
