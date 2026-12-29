@@ -40,7 +40,7 @@ export function PotsCard({
 
       {pots.length === 0 ? (
         <p className="mt-3 rounded-2xl bg-bg px-3 py-3 text-sm text-ink-soft">
-          No pots this month.{" "}
+          Pots are small budgets inside your month, like $300 for eating out.{" "}
           <button onClick={onManage} className="font-bold text-accent">
             Add a pot
           </button>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { BUDGET_ID } from "./pots";
 import { isNewerHere, saveSetting } from "./saveSetting";
 import { supabase } from "./supabase";
 import type { PeriodEnds } from "./period";
@@ -55,6 +56,7 @@ export function useStatementDay() {
 }
 
 const BUDGET_KEY = "lazy-ledger.monthly-budget";
+/** Used in sums while there's no budget to go by. Never shown as yours: see `unset`. */
 export const DEFAULT_BUDGET = 1200;
 
 function cachedBudget(): number | null {
@@ -77,16 +79,18 @@ function cacheBudget(budget: number | null) {
 
 /**
  * The budget from before any month was changed, in SGD. Null if you never set one. Changes since
- * are month by month (see `BUDGET_ID` in lib/pots.ts), so this one is only read.
+ * are month by month (see `BUDGET_ID` in lib/pots.ts), so it's only saved when you first set one.
+ * `unset` is true once your account has answered that there's no budget, for any month.
  */
 export function useMonthlyBudget() {
   const [budget, setBudget] = useState<number | null>(() => cachedBudget());
+  const [unset, setUnset] = useState(false);
 
   useEffect(() => {
     let alive = true;
     void supabase
       .from("user_settings")
-      .select("monthly_budget")
+      .select("monthly_budget, pot_changes")
       .maybeSingle()
       .then(({ data, error }) => {
         if (!alive || error || isNewerHere("monthly_budget")) return; // e.g. migration not pushed yet: keep the cached value
@@ -94,13 +98,22 @@ export function useMonthlyBudget() {
         if (next !== null && (!Number.isFinite(next) || next <= 0)) return;
         setBudget(next);
         cacheBudget(next);
+        const changes: unknown[] = Array.isArray(data?.pot_changes) ? data.pot_changes : [];
+        setUnset(next === null && !changes.some((c) => (c as { pot?: unknown } | null)?.pot === BUDGET_ID));
       });
     return () => {
       alive = false;
     };
   }, []);
 
-  return budget;
+  const save = useCallback(async (next: number) => {
+    setBudget(next);
+    cacheBudget(next);
+    setUnset(false);
+    await saveSetting("monthly_budget", next);
+  }, []);
+
+  return [budget, unset, save] as const;
 }
 
 const ENDS_KEY = "lazy-ledger.period-ends";
