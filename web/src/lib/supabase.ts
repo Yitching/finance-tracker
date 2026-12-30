@@ -40,3 +40,13 @@ export function savedUserId(): string | null {
     return null;
   }
 }
+
+/**
+ * Let the next request renew the sign-in at once. After a failed renewal (a weak signal as the app
+ * wakes) the library answers "failed" for a minute without asking the server, so "Try again" did
+ * nothing even with the connection back. It has no public way to skip that wait.
+ */
+export function allowRenewal() {
+  const auth = supabase.auth as unknown as { lastRefreshFailure?: unknown };
+  if (auth.lastRefreshFailure) auth.lastRefreshFailure = null;
+}

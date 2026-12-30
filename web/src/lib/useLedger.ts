@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { readCopy, writeCopy, type LedgerCopy } from "./ledgerCache";
 import { failureKind, isOffline, must, OfflineError, serverMessage, within } from "./net";
 import { dropEntry, putEntry, readOutbox, type ItemEntry, type OutboxEntry, type TextEntry } from "./outbox";
-import { supabase } from "./supabase";
+import { allowRenewal, supabase } from "./supabase";
 import type { Answer } from "./question";
 import type { Expense, ExpensePatch, PendingExpense, Remembered } from "./types";
 
@@ -109,6 +109,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
       fail("offline");
       return false;
     }
+    allowRenewal();
     const from = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
     const load = async () => {
       const [exp, pend, mem, split] = await Promise.all([
@@ -344,7 +345,8 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     };
   }, [refresh, flush, showWaiting]);
 
-  // A weak signal never fires "online": while something is stuck, look again every minute.
+  // A weak signal never fires "online": while something is stuck, look again every 20 seconds,
+  // and as soon as the sign-in has been renewed.
   const stuck = problem !== null || waiting.some((e) => !e.problem);
   useEffect(() => {
     if (!stuck) return;
@@ -352,8 +354,15 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
       if (document.visibilityState !== "visible" || isOffline()) return;
       if (problem) void refresh();
       void flush();
-    }, 60_000);
-    return () => window.clearInterval(t);
+    }, 20_000);
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      // Not inside the callback: the library waits for it before letting requests through.
+      if (event === "TOKEN_REFRESHED") window.setTimeout(() => void refresh().then(() => flush()), 0);
+    });
+    return () => {
+      window.clearInterval(t);
+      data.subscription.unsubscribe();
+    };
   }, [stuck, problem, refresh, flush]);
 
   /** A question about your spending → an answer worked out from confirmed expenses. Saves nothing. */
