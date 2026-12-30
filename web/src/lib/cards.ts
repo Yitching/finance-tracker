@@ -126,6 +126,33 @@ export function useCardSettings() {
 /** Your cards, for the card picker when editing an expense. */
 export const CardsContext = createContext<Card[]>([]);
 
+const PAY_KEY = "lazy-ledger.pay-card";
+
+/**
+ * What you're paying with, for new entries: a card id, "none" (cash, PayNow), or null for not said.
+ * It stays until you change it, on this phone. A card you've since deleted counts as not said.
+ */
+export function usePayCard(cards: Card[]) {
+  const [chosen, setChosen] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(PAY_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const choose = useCallback((next: string | null) => {
+    setChosen(next);
+    try {
+      if (next) localStorage.setItem(PAY_KEY, next);
+      else localStorage.removeItem(PAY_KEY);
+    } catch {
+      // Private mode: the choice lasts until the app closes.
+    }
+  }, []);
+  const valid = cards.length > 0 && (chosen === "none" || cards.some((c) => c.id === chosen));
+  return [valid ? chosen : null, choose] as const;
+}
+
 /** "ending 1234", "ending in 1234", "**1234", "xx1234", "Card 1234", "card no. -1234". */
 function alertMentions(text: string, last4: string) {
   return new RegExp(`(?:ending(?:\\s+(?:in|with))?|[*x•.]{2,}|card(?:\\s+no\\.?)?)[\\s:#-]*${last4}(?!\\d)`, "i").test(

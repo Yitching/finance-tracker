@@ -43,7 +43,7 @@ import { BillsRadar } from "./components/BillsRadar";
 import { findRecurring, nameKey, type RecurringCandidate } from "./lib/recurring";
 import { asBill, BANK_SOURCES, CadenceContext, describeCadence, linkExpenses, matchingOccurrences, nextDue, RepeatContext, useRecurringExpenses, type Cadence } from "./lib/recurringExpenses";
 import { billChecker, billsOutlook, committedUntil, useBillPrefs } from "./lib/bills";
-import { CardsContext, useCardSettings } from "./lib/cards";
+import { CardsContext, useCardSettings, usePayCard } from "./lib/cards";
 import { CardRewards } from "./components/CardRewards";
 import { InsightTeaser } from "./components/InsightTeaser";
 import { TripsScreen } from "./components/TripsScreen";
@@ -70,7 +70,7 @@ export default function App() {
 
 type Toast = { text: string; undo?: () => void; retry?: () => void };
 /** "How much was X?", with the day and trip X was logged for. */
-type Ask = { item: string; day: string | null; trip?: string | null };
+type Ask = { item: string; day: string | null; trip?: string | null; card?: string | null };
 type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "budget";
 
 /** Unanswered price questions survive closing the app, or the item would be lost. */
@@ -114,7 +114,7 @@ function Home({ userId }: { userId: string }) {
     addStatement,
     getConfirmedRange,
     getTripExpenses,
-    assignTrip,
+    tag,
     addDirect,
     remove,
     restore,
@@ -155,6 +155,7 @@ function Home({ userId }: { userId: string }) {
     open("budget");
   }
   const [cardSettings, setCardSettings] = useCardSettings();
+  const [payCard, setPayCard] = usePayCard(cardSettings.cards);
   const [categoryColours, setCategoryColours] = useCategoryColours();
   const [customCategories, setCustomCategories] = useCustomCategories();
   /** "+ New category" in any picker: the name to use, which may be one you already have. */
@@ -608,6 +609,11 @@ function Home({ userId }: { userId: string }) {
     const t = id && tripsApi.trips.find((x) => x.id === id);
     return t ? ` to ${t.emoji} ${t.name}` : "";
   };
+  /** " · UOB One" when these are on a card, from what was actually saved. */
+  const onCard = (rows: Expense[]) => {
+    const c = cardSettings.cards.find((x) => x.id === rows[0]?.card);
+    return c ? ` · ${c.name}` : "";
+  };
   const undoAdd = (rows: Expense[]) => () =>
     attempt(() => remove(rows.map((r) => r.id)), `${describe(rows)} is still there.`);
 
@@ -625,7 +631,7 @@ function Home({ userId }: { userId: string }) {
   function handleSent(sent: Sent[]) {
     const rows = sent.flatMap((s) => s.saved);
     const missing = sent.flatMap((s) =>
-      s.missingPrice.map((item) => ({ item, day: dateValue(new Date(s.entry.spentAt ?? s.entry.at)), trip: s.entry.trip })),
+      s.missingPrice.map((item) => ({ item, day: dateValue(new Date(s.entry.spentAt ?? s.entry.at)), trip: s.entry.trip, card: s.entry.card })),
     );
     if (missing.length) setAskQueue((q) => [...q, ...missing]);
     if (rows.length) showToast({ text: `Added what was waiting: ${describe(rows)}`, undo: undoAdd(rows) });
@@ -659,7 +665,7 @@ function Home({ userId }: { userId: string }) {
     setBusy(true);
     try {
       const trip = logTrip?.id ?? null;
-      const sent = await addText(text, spentAt(day), trip);
+      const sent = await addText(text, spentAt(day), trip, payCard);
       if (!sent) {
         sayKept();
         return true;
@@ -667,9 +673,9 @@ function Home({ userId }: { userId: string }) {
       const { saved, missingPrice } = sent;
       if (saved.length) {
         feedback("log");
-        showToast({ text: `Added ${describe(saved)}${forDay(day)}${toTrip(trip)}`, undo: undoAdd(saved) });
+        showToast({ text: `Added ${describe(saved)}${forDay(day)}${toTrip(trip)}${onCard(saved)}`, undo: undoAdd(saved) });
       }
-      if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day, trip }))]);
+      if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day, trip, card: payCard }))]);
       if (saved.length || missingPrice.length) return true;
       feedback("error");
       showToast({ text: "Hmm, didn't catch any purchase there 🤔" });
@@ -689,13 +695,14 @@ function Home({ userId }: { userId: string }) {
     on: string | null,
     trip: string | null,
     hint = "",
+    card = payCard,
   ): Promise<boolean> {
     try {
-      const sent = await addDirect({ ...entry, spentAt: spentAt(on), trip });
+      const sent = await addDirect({ ...entry, spentAt: spentAt(on), trip, card });
       if (!sent) sayKept();
       else {
         feedback("log");
-        showToast({ text: `Added ${describe(sent.saved)}${forDay(on)}${toTrip(trip)}${hint}`, undo: undoAdd(sent.saved) });
+        showToast({ text: `Added ${describe(sent.saved)}${forDay(on)}${toTrip(trip)}${onCard(sent.saved)}${hint}`, undo: undoAdd(sent.saved) });
       }
       return true;
     } catch {
@@ -717,9 +724,10 @@ function Home({ userId }: { userId: string }) {
     try {
       const { saved, store, notReceipt } = await addReceipt(await shrinkPhoto(file));
       if (saved.length) {
-        const missed = logTrip ? await assignTrip(saved.map((r) => r.id), logTrip.id).then(() => false, () => true) : false;
+        const extra = { ...(logTrip && { trip_id: logTrip.id }), ...(payCard && { card: payCard }) };
+        const missed = Object.keys(extra).length > 0 && (await tag(saved.map((r) => r.id), extra).then(() => false, () => true));
         showToast({
-          text: `🧾 ${store ? `${store}: ` : ""}${describe(saved)} to check${missed ? `. Couldn't file under ${logTrip?.name}.` : ""}`,
+          text: `🧾 ${store ? `${store}: ` : ""}${describe(saved)} to check${missed ? `. Couldn't set the ${[logTrip && "trip", payCard && "card"].filter(Boolean).join(" or ")}.` : ""}`,
           undo: undoAdd(saved),
         });
         open("inbox");
@@ -793,6 +801,7 @@ function Home({ userId }: { userId: string }) {
       ask.day,
       ask.trip ?? null,
       " · tap it to set a category",
+      ask.card ?? null,
     );
     if (ok) setAskQueue((q) => q.filter((a) => a !== ask));
   }
@@ -943,6 +952,7 @@ function Home({ userId }: { userId: string }) {
       day={day}
       onDayChange={setDay}
       trip={currentTrip ? { emoji: currentTrip.emoji, name: currentTrip.name, on: tripOn, onToggle: () => setTripOn((on) => !on) } : null}
+      pay={cardSettings.cards.length ? { cards: cardSettings.cards, chosen: payCard, onChoose: setPayCard } : null}
     />
   );
 
