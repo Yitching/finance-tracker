@@ -15,7 +15,7 @@ import { QuickAdd } from "./components/QuickAdd";
 import { PeriodSummary } from "./components/Summary";
 import { OwedBanner, OwedScreen } from "./components/OwedScreen";
 import { SplitSheet } from "./components/SplitSheet";
-import { fullAmount, othersPart, peopleIn, settle, SplitContext, totalOf, withSplit, type Debt } from "./lib/splits";
+import { fullAmount, othersPart, peopleIn, payPart, settle, SplitContext, totalOf, withSplit, type Debt } from "./lib/splits";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
@@ -871,6 +871,26 @@ function Home({ userId }: { userId: string }) {
     );
   }
 
+  /** Someone paid back some of what they owe. */
+  function handlePart(debts: Debt[], amount: number) {
+    const owed = totalOf(debts);
+    if (amount >= owed) return handleSettle(debts, "paid");
+    const { who } = debts[0].owes;
+    const after = payPart(debts, amount);
+    const before = [...new Set(debts.map((d) => d.expense))].filter((e) => after.some((a) => a.id === e.id));
+    attempt(
+      () => saveSplits(after),
+      `${who}'s ${money(owed)} is unchanged.`,
+      () => {
+        feedback("keep");
+        showToast({
+          text: `${who} paid ${money(amount)} · ${money(owed - amount)} still owed`,
+          undo: () => attempt(() => saveSplits(before), "That's still saved."),
+        });
+      },
+    );
+  }
+
   async function copyReminder(text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -1288,7 +1308,7 @@ function Home({ userId }: { userId: string }) {
             />
           </div>
         ) : view === "owed" ? (
-          <OwedScreen splits={splits} onSettle={handleSettle} onCopy={(t) => void copyReminder(t)} onBack={goHome} />
+          <OwedScreen splits={splits} onSettle={handleSettle} onPart={handlePart} onCopy={(t) => void copyReminder(t)} onBack={goHome} />
         ) : view === "budget" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
             <ScreenHeader title="Budget by month" subtitle="Your total and your pots" onBack={goHome} />

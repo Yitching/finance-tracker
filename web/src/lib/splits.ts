@@ -43,6 +43,45 @@ export const debtsIn = (splits: Expense[]): Debt[] =>
 
 export const totalOf = (debts: Debt[]) => debts.reduce((s, d) => s + cents(d.owes.amount), 0) / 100;
 
+/** One entry per person and state: two part payments read as one amount paid. */
+function tidy(split: Owes[]): Owes[] {
+  const out: Owes[] = [];
+  for (const o of split) {
+    const same = out.find((x) => x.who === o.who && x.state === o.state);
+    if (same) same.amount = (cents(same.amount) + cents(o.amount)) / 100;
+    else out.push({ ...o });
+  }
+  return out;
+}
+
+/** How much of this person's part of an expense has been paid back. */
+export const paidBy = (who: string, split?: Owes[] | null) =>
+  (split ?? []).reduce((s, o) => s + (o.who === who && o.state === "paid" ? cents(o.amount) : 0), 0) / 100;
+
+/** A person owes `amount` in all: what they've already paid stays paid, the rest is open. */
+export function owing(who: string, amount: number, paid: number): Owes[] {
+  const done = Math.min(cents(paid), cents(amount));
+  const left = cents(amount) - done;
+  return [
+    ...(done > 0 ? [{ who, amount: done / 100, state: "paid" as const }] : []),
+    ...(left > 0 ? [{ who, amount: left / 100, state: "open" as const }] : []),
+  ];
+}
+
+/** Take a part payment off what someone owes, oldest expense first: the changed expenses. */
+export function payPart(debts: Debt[], amount: number): Expense[] {
+  let left = cents(amount);
+  const out: Expense[] = [];
+  for (const { expense, index, owes } of [...debts].reverse()) {
+    const pay = Math.min(left, cents(owes.amount));
+    if (pay <= 0) break;
+    left -= pay;
+    const split = tidy((expense.split ?? []).flatMap((o, i) => (i === index ? owing(o.who, o.amount, pay / 100) : [o])));
+    out.push({ ...expense, ...withSplit(expense, split) });
+  }
+  return out;
+}
+
 /** Mark some parts as paid, lost or open again: the changed expenses, ready to save. */
 export function settle(debts: Debt[], state: Owes["state"]): Expense[] {
   const out = new Map<string, Expense>();
@@ -51,7 +90,8 @@ export function settle(debts: Debt[], state: Owes["state"]): Expense[] {
     const split = (e.split ?? []).map((o, i) => (i === index ? { ...o, state } : o));
     out.set(e.id, { ...e, ...withSplit(e, split) });
   }
-  return [...out.values()];
+  // Tidied last: it changes the positions the loop goes by.
+  return [...out.values()].map((e) => ({ ...e, split: tidy(e.split ?? []) }));
 }
 
 /** People you've split with, most recent first. */
