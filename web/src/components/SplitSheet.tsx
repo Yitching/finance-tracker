@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { cardFor, type Card } from "../lib/cards";
 import { money } from "../lib/money";
-import { fullAmount, othersPart, shares, withSplit, type SplitMode } from "../lib/splits";
+import { fullAmount, othersPart, owing, paidBy, shares, withSplit, type SplitMode } from "../lib/splits";
 import type { Expense, Owes } from "../lib/types";
 import { Sheet } from "./Sheet";
 
@@ -21,7 +21,13 @@ export function SplitSheet({ expense, people, cards, onSave, onClose }: Props) {
   const full = fullAmount(expense);
   const card = cardFor(expense, cards);
   // Parts you've given up on stay as they are, unless you pick that person again.
-  const before = (expense.split ?? []).filter((o) => o.state !== "lost");
+  const kept = (expense.split ?? []).filter((o) => o.state !== "lost");
+  // Someone who paid part of it has two entries, paid and open: here they're one amount.
+  const before = [...new Set(kept.map((o) => o.who))].map((who) => ({
+    who,
+    amount: othersPart(kept.filter((o) => o.who === who)),
+    paid: paidBy(who, kept),
+  }));
   const lost = (expense.split ?? []).filter((o) => o.state === "lost");
   const [names, setNames] = useState(() => [...new Set([...before.map((o) => o.who), ...people])]);
   const [who, setWho] = useState(before.map((o) => o.who));
@@ -36,10 +42,11 @@ export function SplitSheet({ expense, people, cards, onSave, onClose }: Props) {
 
   const amounts =
     mode === "type" ? who.map((p) => Math.round(Number((typed[p] ?? "").replace(",", ".")) * 100) / 100) : shares(full, who.length, mode);
+  const paidOf = (p: string) => before.find((o) => o.who === p)?.paid ?? 0;
   const split: Owes[] = [
-    ...lost.filter((o) => !who.includes(o.who)),
-    // Someone who already paid stays paid, unless their amount changes.
-    ...who.map((p, i) => ({ who: p, amount: amounts[i], state: before.find((o) => o.who === p && o.amount === amounts[i])?.state ?? ("open" as const) })),
+    ...lost.filter((o) => !who.includes(o.who) || before.some((b) => b.who === o.who)),
+    // What someone already paid stays paid.
+    ...who.flatMap((p, i) => owing(p, amounts[i], paidOf(p))),
   ];
   const yours = withSplit(expense, split, full).amount;
   const ok = who.length > 0 && amounts.every((n) => n > 0) && yours >= 0;
@@ -159,14 +166,19 @@ export function SplitSheet({ expense, people, cards, onSave, onClose }: Props) {
                 <p className="flex justify-between gap-3 text-base">
                   Counts in your budget <b className="tabular-nums">{money(Number.isFinite(yours) ? yours : full)}</b>
                 </p>
-                {who.map((p, i) => (
-                  <p key={p} className="flex justify-between gap-3">
-                    <span className="min-w-0 break-words">
-                      {p} {split.find((o) => o.who === p)?.state === "paid" ? "paid you back" : "owes you"}
-                    </span>
-                    <b className="tabular-nums">{money(amounts[i] || 0)}</b>
-                  </p>
-                ))}
+                {who.map((p, i) => {
+                  const amount = amounts[i] || 0;
+                  const paid = Math.min(paidOf(p), amount);
+                  const done = paid > 0 && paid === amount;
+                  return (
+                    <p key={p} className="flex justify-between gap-3">
+                      <span className="min-w-0 break-words tabular-nums">
+                        {p} {done ? "paid you back" : paid > 0 ? `still owes you (paid ${money(paid)})` : "owes you"}
+                      </span>
+                      <b className="tabular-nums">{money(done ? amount : amount - paid)}</b>
+                    </p>
+                  );
+                })}
                 {card && (
                   <p className="flex justify-between gap-3">
                     <span className="min-w-0 break-words">Counts on {card.name}</span> <b className="tabular-nums">{money(full)}</b>
