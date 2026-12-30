@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { entryLabel, type OutboxEntry } from "../lib/outbox";
 import { dayLabel } from "../lib/money";
+import { isOffline } from "../lib/net";
 import type { LedgerProblem } from "../lib/useLedger";
 import { Icon } from "./Icons";
 
@@ -32,11 +33,11 @@ function Retry({ label, onTry }: { label: string; onTry: () => Promise<unknown> 
 /** Says when the numbers on screen are old, or that there are none to show. */
 export function LoadNotice({ problem, asOf, onTry }: { problem: LedgerProblem; asOf: number | null; onTry: () => Promise<unknown> }) {
   if (!problem) return null;
-  const offline = problem === "offline";
+  const title = problem === "error" ? "Couldn't load your expenses" : isOffline() ? "You're offline" : "Can't connect right now";
   return (
     <section role="status" className="flex items-center gap-3 rounded-3xl bg-card px-4 py-3">
       <p className="min-w-0 flex-1 text-sm text-ink-soft">
-        <b className="block text-base text-ink">{offline ? "You're offline" : "Couldn't load your expenses"}</b>
+        <b className="block text-base text-ink">{title}</b>
         {asOf === null
           ? "Your totals will show once they load. You can still log expenses."
           : `Showing your expenses from ${when(asOf)}.`}

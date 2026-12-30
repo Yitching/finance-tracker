@@ -45,7 +45,8 @@ export function failureKind(e: unknown): "offline" | "server" | "rejected" {
     const s = f.context.status;
     return s >= 400 && s < 500 && ![401, 408, 429].includes(s) ? "rejected" : "server";
   }
-  if (/failed to fetch|networkerror|load failed/i.test(f.message ?? "")) return "offline";
+  // The database client hands back thrown errors as text: "OfflineError: Offline".
+  if (/^OfflineError|failed to fetch|networkerror|load failed/i.test(f.message ?? "")) return "offline";
   return /^(22|23|42|PGRST2)/.test(f.code ?? "") ? "rejected" : "server";
 }
 
@@ -61,5 +62,6 @@ export async function serverMessage(e: unknown): Promise<string | null> {
   }
 }
 
-/** "You're offline, so nothing changed" / "Something went wrong…", for a toast. */
-export const whyFailed = (e: unknown) => (failureKind(e) === "offline" ? "You're offline." : "Something went wrong.");
+/** "You're offline." / "Couldn't connect." / "Something went wrong.", for a toast. */
+export const whyFailed = (e: unknown) =>
+  failureKind(e) !== "offline" ? "Something went wrong." : isOffline() ? "You're offline." : "Couldn't connect.";
