@@ -11,6 +11,8 @@ type Base = {
   spentAt?: string;
   /** The trip that was on. */
   trip?: string | null;
+  /** The card you'd picked (its id, or "none" for cash or PayNow); absent = not said. */
+  card?: string | null;
   tries?: number;
   /** Set when sending it again by itself won't help. */
   problem?: string;

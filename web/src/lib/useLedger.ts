@@ -63,7 +63,7 @@ export type Sent = { entry: OutboxEntry; saved: Expense[]; missingPrice: string[
 /** Why the ledger isn't up to date: no connection, or the server didn't answer properly. */
 export type LedgerProblem = "offline" | "error" | null;
 
-type NewItem = Pick<ItemEntry, "item" | "amount" | "category" | "source" | "spentAt" | "trip">;
+type NewItem = Pick<ItemEntry, "item" | "amount" | "category" | "source" | "spentAt" | "trip" | "card">;
 
 /** `onSent` hears about entries that were waiting and have now gone through. */
 export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
@@ -191,12 +191,14 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     );
     if (error) throw error;
     let saved = (data?.saved ?? []).map(toExpense);
-    if (entry.trip && saved.length) {
+    // The card and the trip go on separately, so a trip deleted meanwhile can't lose the card.
+    for (const patch of [entry.card && { card: entry.card }, entry.trip && { trip_id: entry.trip }]) {
+      if (!patch || !saved.length) continue;
       try {
-        await must(supabase.from("expenses").update({ trip_id: entry.trip }).in("id", saved.map((r) => r.id)));
-        saved = saved.map((r) => ({ ...r, trip_id: entry.trip }));
+        await must(supabase.from("expenses").update(patch).in("id", saved.map((r) => r.id)));
+        saved = saved.map((r) => ({ ...r, ...patch }));
       } catch (e) {
-        // The trip was deleted meanwhile: leave it in everyday spending. Anything else: try again.
+        // Refused (e.g. the trip is gone): the expense stands without it. Anything else: try again.
         if (failureKind(e) !== "rejected") throw e;
       }
     }
@@ -205,7 +207,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
 
   const sendItem = useCallback(async (entry: ItemEntry): Promise<Sent> => {
     const { id, item, amount, category, source } = entry;
-    const row = { id, item, amount, category, source, spent_at: entry.spentAt ?? entry.at };
+    const row = { id, item, amount, category, source, spent_at: entry.spentAt ?? entry.at, ...(entry.card ? { card: entry.card } : {}) };
     const insert = async (extra: { trip_id?: string }) =>
       within(supabase.from("expenses").insert({ ...row, ...extra }).select().single(), 15_000);
     let { data, error } = await insert(entry.trip ? { trip_id: entry.trip } : {});
@@ -265,7 +267,8 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
   const stamp = () => ({ id: crypto.randomUUID(), at: new Date().toISOString() });
   /** Free text → AI → saved rows. `spentAt` (ISO) puts them all on a day you picked. */
   const addText = useCallback(
-    (text: string, spentAt?: string, trip?: string | null) => log({ ...stamp(), kind: "text", text, spentAt, trip }),
+    (text: string, spentAt?: string, trip?: string | null, card?: string | null) =>
+      log({ ...stamp(), kind: "text", text, spentAt, trip, card }),
     [log],
   );
   /** Direct insert, no AI. Used by quick chips and "how much was X?" prompts. */
@@ -422,10 +425,10 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
   // ── Changing what's saved ──────────────────────────────────────────────────
   // Each of these shows the change at once, puts it back and throws if saving fails.
 
-  /** File expenses under a trip (or back to everyday spending with null). */
-  const assignTrip = useCallback(
-    async (ids: string[], tripId: string | null) => {
-      for (const some of batches(ids)) await must(supabase.from("expenses").update({ trip_id: tripId }).in("id", some));
+  /** Put several expenses under a trip, on a card, or both. */
+  const tag = useCallback(
+    async (ids: string[], patch: Pick<ExpensePatch, "trip_id" | "card">) => {
+      for (const some of batches(ids)) await must(supabase.from("expenses").update(patch).in("id", some));
       if (ids.length) await refresh();
     },
     [refresh],
@@ -582,7 +585,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     addStatement,
     getConfirmedRange,
     getTripExpenses,
-    assignTrip,
+    tag,
     addDirect,
     remove,
     restore,

@@ -41,6 +41,8 @@ type Props = {
   onDayChange: (day: string | null) => void;
   /** While a trip is on: a pill that files new entries under it (tap to log as everyday). */
   trip?: { emoji: string; name: string; on: boolean; onToggle: () => void } | null;
+  /** What new entries are paid with, once you've added cards. `chosen`: a card id, "none", or null = not said. */
+  pay?: { cards: { id: string; name: string }[]; chosen: string | null; onChoose: (card: string | null) => void } | null;
 };
 
 /**
@@ -55,11 +57,12 @@ function matchMemory(text: string, memory: Remembered[]) {
   return memory.find((m) => m.item_key === q) ?? memory.find((m) => m.item_key.startsWith(q)) ?? null;
 }
 
-export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, onUsual, usualsOpen = false, memory, busy, day, onDayChange, trip }: Props) {
+export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, onUsual, usualsOpen = false, memory, busy, day, onDayChange, trip, pay }: Props) {
   const [text, setText] = useState(draft?.text ?? "");
   const [listening, setListening] = useState(false);
   // Opened by a tap, not by focus: the box takes focus by itself when the app opens.
   const [usuals, setUsuals] = useState(usualsOpen);
+  const [paying, setPaying] = useState(false);
   // An amount you've edited, tied to the item it was edited for.
   const [edited, setEdited] = useState<{ key: string; value: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -73,6 +76,8 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
       ? edited.value
       : match.last_amount.toFixed(2)
     : "";
+
+  const payLabel = pay?.chosen === "none" ? "Cash" : pay?.cards.find((c) => c.id === pay.chosen)?.name;
 
   // Open straight into typing — no taps needed.
   useEffect(() => {
@@ -130,7 +135,37 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
       }}
       className={`rounded-3xl bg-card p-2 shadow-[0_10px_40px_-8px_rgba(255,122,89,0.55)] ring-1 ring-line transition-shadow focus-within:shadow-[0_12px_48px_-6px_rgba(255,92,138,0.6)] focus-within:ring-2 focus-within:ring-pop-1 dark:shadow-[0_10px_40px_-10px_rgba(255,122,89,0.3)] ${day ? "ring-2 ring-accent" : ""}`}
     >
-      {usuals && !text && (
+      {pay && paying && (
+        <div
+          role="group"
+          aria-label="Paying with"
+          // Choosing mustn't take the keyboard away.
+          onMouseDown={(e) => e.preventDefault()}
+          className="no-scrollbar animate-fade-up -mx-2 flex gap-2 overflow-x-auto px-2.5 pt-0.5 pb-2"
+        >
+          {[
+            ...pay.cards.map((c) => ({ id: c.id, label: `💳 ${c.name}` })),
+            { id: "none", label: "💵 Cash or PayNow" },
+            { id: null, label: "Not sure" },
+          ].map((c) => (
+            <button
+              key={c.id ?? "unsaid"}
+              type="button"
+              aria-pressed={pay.chosen === c.id}
+              onClick={() => {
+                pay.onChoose(c.id);
+                setPaying(false);
+              }}
+              className={`min-h-10 shrink-0 rounded-full px-3.5 text-sm font-semibold ring-1 transition active:scale-95 ${
+                pay.chosen === c.id ? "bg-ink text-bg ring-ink" : "bg-bg ring-line"
+              }`}
+            >
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {usuals && !text && !paying && (
         <Chips
           memory={memory}
           onTap={(m) => {
@@ -145,7 +180,7 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
         <DayPicker
           value={day ?? dateValue()}
           onChange={(v) => onDayChange(v === dateValue() ? null : v)}
-          className={`min-w-0 truncate rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+          className={`truncate rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap ${day ? "min-w-0" : "shrink-0"} ${
             day ? "bg-accent text-on-accent" : "text-ink-soft active:bg-bg"
           }`}
         >
@@ -167,11 +202,32 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
             onClick={trip.onToggle}
             aria-pressed={trip.on}
             aria-label={trip.on ? `Logging to ${trip.name}. Tap to log as everyday spending` : `Logging as everyday spending. Tap to log to ${trip.name}`}
-            className={`min-w-0 shrink truncate rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap transition active:scale-95 ${
+            className={`min-w-0 shrink truncate @max-[20rem]:shrink-0 rounded-full px-2.5 py-1 text-xs font-bold whitespace-nowrap transition active:scale-95 ${
               trip.on ? "bg-accent/15 text-ink" : "text-ink-soft ring-1 ring-line"
             }`}
           >
-            {trip.emoji} {trip.on ? `${trip.name} ✓` : "Everyday"}
+            {trip.emoji}{" "}
+            {trip.on ? (
+              <>
+                <span className={pay ? "@max-[20rem]:hidden" : ""}>{trip.name} </span>✓
+              </>
+            ) : (
+              "Everyday"
+            )}
+          </button>
+        )}
+        {pay && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setPaying((o) => !o)}
+            aria-expanded={paying}
+            aria-label={`Paying with: ${payLabel ?? "not chosen"}. Change`}
+            className={`min-h-8 min-w-0 shrink truncate rounded-full px-2.5 text-xs font-bold whitespace-nowrap transition active:scale-95 ${
+              payLabel ? "bg-accent/15 text-ink" : "text-ink-soft ring-1 ring-line"
+            }`}
+          >
+            {pay.chosen === "none" ? "💵" : "💳"} {payLabel ?? "Card?"} ▾
           </button>
         )}
         <span className="flex-1" />
@@ -180,18 +236,18 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
           onClick={() => fileRef.current?.click()}
           disabled={busy}
           aria-label="Scan a receipt"
-          className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium whitespace-nowrap transition active:scale-95 disabled:opacity-40 dark:bg-amber-300 on-pastel"
+          className="flex shrink-0 items-center min-h-8 gap-1 rounded-full bg-amber-100 px-2.5 text-xs font-medium whitespace-nowrap transition active:scale-95 disabled:opacity-40 dark:bg-amber-300 on-pastel"
         >
-          📷{!day && !trip && <span className="@max-[20rem]:hidden">Receipt</span>}
+          📷{!day && !trip && !payLabel && <span className="@max-[20rem]:hidden">Receipt</span>}
         </button>
         <button
           type="button"
           onClick={() => statementRef.current?.click()}
           disabled={busy}
           aria-label="Import a bank statement PDF"
-          className="flex shrink-0 items-center gap-1 rounded-full bg-sky-100 px-2.5 py-1 text-xs font-medium whitespace-nowrap transition active:scale-95 disabled:opacity-40 dark:bg-sky-300 on-pastel"
+          className="flex shrink-0 items-center min-h-8 gap-1 rounded-full bg-sky-100 px-2.5 text-xs font-medium whitespace-nowrap transition active:scale-95 disabled:opacity-40 dark:bg-sky-300 on-pastel"
         >
-          📄{!day && !trip && <span className="@max-[20rem]:hidden">Statement</span>}
+          📄{!day && !trip && !pay && <span className="@max-[20rem]:hidden">Statement</span>}
         </button>
       </div>
 
