@@ -8,6 +8,8 @@ export type LedgerCopy = {
   expenses: Expense[];
   pending: PendingExpense[];
   memory: Remembered[];
+  /** Missing from copies saved before splitting existed. */
+  splits?: Expense[];
 };
 
 const PREFIX = "ledger:";

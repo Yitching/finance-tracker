@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { feedback } from "../lib/feedback";
 import { dayLabel, money, timeLabel } from "../lib/money";
+import { fullAmount } from "../lib/splits";
 import { CATEGORY_EMOJI, type Expense, type PendingExpense } from "../lib/types";
 import { CategoryPicker } from "./CategoryPicker";
 import { ScreenHeader } from "./ScreenHeader";
@@ -266,7 +267,7 @@ function SwipeCard({
                   ⚠️ Likely duplicate:{" "}
                   {dupe.status === "pending" ? "another alert for " : "you already added "}
                   <b>
-                    {dupe.status === "pending" ? money(dupe.amount ?? 0) : `${dupe.item} ${money(dupe.amount ?? 0)}`}
+                    {dupe.status === "pending" ? money(fullAmount(dupe)) : `${dupe.item} ${money(fullAmount(dupe))}`}
                   </b>{" "}
                   at {timeLabel(dupe.spent_at)}
                 </div>

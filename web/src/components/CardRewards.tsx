@@ -1,3 +1,4 @@
+import { fullAmount } from "../lib/splits";
 import { useMemo, useState } from "react";
 import { dayLabel, money, moneyWhole } from "../lib/money";
 import { periodTitle, type Period } from "../lib/period";
@@ -226,6 +227,9 @@ function CardPanel({ p }: { p: CardProgress }) {
         {money(p.spend)} on {p.charges} charge{p.charges === 1 ? "" : "s"}
         {card.unit === "miles" && p.value > 0 && ` · worth about ${money(p.value)}`}
       </p>
+      {p.forOthers > 0 && (
+        <p className="mt-0.5 text-xs text-ink-soft tabular-nums">Includes {money(p.forOthers)} you paid for other people.</p>
+      )}
 
       {card.minSpend && (
         <Meter
@@ -284,7 +288,7 @@ const PAGE = 8;
 function Unassigned({ rows, cards, onAssign }: { rows: Expense[]; cards: Card[]; onAssign: (id: string, card: string) => void }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(PAGE);
-  const total = rows.reduce((s, e) => s + e.amount, 0);
+  const total = rows.reduce((s, e) => s + fullAmount(e), 0);
 
   return (
     <section className="rounded-3xl bg-card px-4">
@@ -306,7 +310,7 @@ function Unassigned({ rows, cards, onAssign }: { rows: Expense[]; cards: Card[];
                   <span className="block font-medium break-words">{e.item}</span>
                   <span className="block text-sm text-ink-soft">{dayLabel(e.spent_at)}</span>
                 </span>
-                <span className="shrink-0 font-bold tabular-nums">{money(e.amount)}</span>
+                <span className="shrink-0 font-bold tabular-nums">{money(fullAmount(e))}</span>
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Card for ${e.item}`}>
                 {[...cards.map((c) => ({ id: c.id, name: c.name })), { id: "none", name: "No card" }].map((c) => (

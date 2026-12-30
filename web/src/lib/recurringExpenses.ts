@@ -1,6 +1,7 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import { readCopy, writeCopy } from "./ledgerCache";
 import { must } from "./net";
+import { fullAmount } from "./splits";
 import { supabase } from "./supabase";
 import { dateValue, onDay } from "./money";
 import { nameKey, type RecurringCandidate } from "./recurring";
@@ -136,7 +137,7 @@ export function asBill(rule: RecurringExpense): RecurringCandidate | null {
  */
 export function matchingOccurrences(original: Expense, history: Expense[]) {
   return matches(
-    { item: original.item, merchant: original.merchant, amount: original.amount },
+    { item: original.item, merchant: original.merchant, amount: fullAmount(original) },
     history.filter((e) => e.id !== original.id),
     null,
     [{ id: original.id, day: dateValue(new Date(original.spent_at)) }],
@@ -159,7 +160,7 @@ function matches(
   for (const e of history) {
     if (e.recurring_id || e.status !== "confirmed") continue;
     if (!names.has(nameKey(e.item)) && !(e.merchant && names.has(nameKey(e.merchant)))) continue;
-    if (Math.abs(e.amount - like.amount) > like.amount * 0.25) continue;
+    if (Math.abs(fullAmount(e) - like.amount) > like.amount * 0.25) continue;
     const day = dateValue(new Date(e.spent_at));
     if ((after && day <= after) || byDate.has(day)) continue;
     byDate.set(day, e.id);

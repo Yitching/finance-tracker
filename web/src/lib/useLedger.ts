@@ -70,6 +70,8 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [pending, setPending] = useState<PendingExpense[]>([]);
   const [memory, setMemory] = useState<Remembered[]>([]);
+  // Every split expense, trips and older ones included, for "Owed to you".
+  const [splits, setSplits] = useState<Expense[]>([]);
   // When the numbers on screen were loaded (ms). null = nothing to show, so no total can be trusted.
   const [asOf, setAsOf] = useState<number | null>(null);
   const [since, setSince] = useState<string | null>(null);
@@ -79,10 +81,10 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
   const loading = asOf === null && !problem;
 
   // The lists as they are now, to put back what a failed save changed.
-  const now = useRef({ expenses, pending });
+  const now = useRef({ expenses, pending, splits });
   useEffect(() => {
-    now.current = { expenses, pending };
-  }, [expenses, pending]);
+    now.current = { expenses, pending, splits };
+  }, [expenses, pending, splits]);
 
   const newest = useRef(0);
   const shown = useRef(false);
@@ -97,6 +99,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
         setExpenses(copy.expenses);
         setPending(copy.pending);
         setMemory(copy.memory);
+        setSplits(copy.splits ?? []);
         setSince(copy.since);
         setAsOf(copy.asOf);
       }
@@ -108,7 +111,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     }
     const from = new Date(Date.now() - HISTORY_DAYS * 86_400_000).toISOString();
     const load = async () => {
-      const [exp, pend, mem] = await Promise.all([
+      const [exp, pend, mem, split] = await Promise.all([
         allRows<Expense>(() => confirmed().gte("spent_at", from)),
         allRows<PendingExpense>(() =>
           supabase
@@ -119,12 +122,15 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
             .order("id"),
         ),
         supabase.from("price_memory").select("*").order("use_count", { ascending: false }).limit(200),
+        // Not worth failing the whole reload for: the list you have stays.
+        allRows<Expense>(() => confirmed().not("split", "is", null)).catch(() => null),
       ]);
       if (mine !== newest.current) return; // a newer reload has taken over
       shown.current = true;
       setExpenses(exp.map(toExpense).filter(everyday));
       setPending(pend.map(toPending));
       if (mem.data) setMemory(mem.data.map((m) => ({ ...m, last_amount: Number(m.last_amount) })));
+      if (split) setSplits(split.map(toExpense));
       setSince(from);
       setAsOf(Date.now());
       setFresh(true);
@@ -142,8 +148,8 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
 
   // Keep the copy on this phone in step with what's on screen.
   useEffect(() => {
-    if (fresh && asOf !== null && since) writeCopy(userId, { asOf, since, expenses, pending, memory } satisfies LedgerCopy);
-  }, [userId, fresh, asOf, since, expenses, pending, memory]);
+    if (fresh && asOf !== null && since) writeCopy(userId, { asOf, since, expenses, pending, memory, splits } satisfies LedgerCopy);
+  }, [userId, fresh, asOf, since, expenses, pending, memory, splits]);
 
   // ── Logging ────────────────────────────────────────────────────────────────
   const sending = useRef(new Set<string>());
@@ -459,7 +465,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     async (rows: PendingExpense[]) => {
       const { error } = await within(
         supabase.from("expenses").insert(
-          rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, recurring_id, recurring_on, trip_id, original_amount, original_currency, external_id, statement_fingerprint }) => ({
+          rows.map(({ id, item, amount, category, spent_at, source, status, raw_input, merchant, note, card, split, recurring_id, recurring_on, trip_id, original_amount, original_currency, external_id, statement_fingerprint }) => ({
             id,
             item,
             amount,
@@ -472,6 +478,7 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
             note,
             // Only when set, so undo still works before the card migration is pushed.
             ...(card ? { card } : {}),
+            ...(split ? { split } : {}),
             ...(recurring_id ? { recurring_id, recurring_on } : {}),
             ...(trip_id ? { trip_id } : {}),
             ...(original_currency ? { original_amount, original_currency } : {}),
@@ -566,8 +573,35 @@ export function useLedger(userId: string, onSent: (sent: Sent[]) => void) {
     [refresh],
   );
 
+  /** Who has paid you back: save new splits, with your share to match, on several expenses. */
+  const saveSplits = useCallback(
+    async (rows: Expense[]) => {
+      const before = now.current.splits.filter((e) => rows.some((r) => r.id === e.id));
+      const show = (changed: Expense[]) => {
+        const change = (prev: Expense[]) => prev.map((e) => changed.find((r) => r.id === e.id) ?? e);
+        setExpenses(change);
+        setSplits(change);
+      };
+      show(rows);
+      try {
+        for (const { id, amount, split } of rows) {
+          const row = await must(supabase.from("expenses").update({ amount, split }).eq("id", id).select("id").maybeSingle());
+          if (!row) throw new Error("That expense no longer exists");
+        }
+      } catch (e) {
+        show(before);
+        void refresh(); // some of them may have gone through
+        throw e;
+      }
+      await refresh();
+    },
+    [refresh],
+  );
+
   return {
     expenses,
+    splits,
+    saveSplits,
     pending,
     memory,
     loading,

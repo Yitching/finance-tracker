@@ -22,9 +22,13 @@ export const CATEGORY_EMOJI: Record<string, string> = {
   Others: "📦",
 };
 
+/** Someone's part of an expense you paid for. "lost" = you won't get it back. */
+export type Owes = { who: string; amount: number; state: "open" | "paid" | "lost" };
+
 export type Expense = {
   id: string;
   item: string;
+  /** Your own share when it's split (see lib/splits.ts); otherwise what was charged. */
   amount: number;
   category: string;
   spent_at: string;
@@ -37,6 +41,8 @@ export type Expense = {
   note: string | null;
   /** Which of your cards paid, picked by hand (a card id from Settings → Cards). */
   card?: string | null;
+  /** Who owes you part of it. */
+  split?: Owes[] | null;
   /** Added by a recurring expense: which one, and for which due date. */
   recurring_id?: string | null;
   recurring_on?: string | null;
@@ -58,7 +64,7 @@ export type Expense = {
 export type PendingExpense = Omit<Expense, "amount"> & { amount: number | null };
 
 /** What you can change on an expense by editing it. */
-export type ExpensePatch = Partial<Pick<Expense, "item" | "amount" | "category" | "spent_at" | "note" | "card" | "trip_id">>;
+export type ExpensePatch = Partial<Pick<Expense, "item" | "amount" | "category" | "spent_at" | "note" | "card" | "trip_id" | "split">>;
 
 export type MerchantRule = {
   merchant_key: string;

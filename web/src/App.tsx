@@ -9,10 +9,13 @@ import { LoadNotice, WaitingList } from "./components/SyncNotice";
 import { findDuplicates } from "./lib/duplicates";
 import { shrinkPhoto } from "./lib/image";
 import { dateValue, dayLabel, money, moneyWhole, onDay, startOfDay, startOfWeek } from "./lib/money";
-import { type Expense, type ExpensePatch, type PendingExpense, type Remembered } from "./lib/types";
+import { type Expense, type Owes, type ExpensePatch, type PendingExpense, type Remembered } from "./lib/types";
 import { Login } from "./components/Login";
 import { QuickAdd } from "./components/QuickAdd";
 import { PeriodSummary } from "./components/Summary";
+import { OwedBanner, OwedScreen } from "./components/OwedScreen";
+import { SplitSheet } from "./components/SplitSheet";
+import { fullAmount, othersPart, peopleIn, settle, SplitContext, totalOf, withSplit, type Debt } from "./lib/splits";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
@@ -68,10 +71,10 @@ export default function App() {
   return userId ? <Home key={userId} userId={userId} /> : <Login />;
 }
 
-type Toast = { text: string; undo?: () => void; retry?: () => void };
+type Toast = { text: string; undo?: () => void; retry?: () => void; split?: () => void };
 /** "How much was X?", with the day and trip X was logged for. */
 type Ask = { item: string; day: string | null; trip?: string | null; card?: string | null };
-type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "budget";
+type View = "home" | "spending" | "insights" | "inbox" | "settings" | "cards" | "trips" | "budget" | "owed";
 
 /** Unanswered price questions survive closing the app, or the item would be lost. */
 function useAskQueue(userId: string) {
@@ -123,10 +126,14 @@ function Home({ userId }: { userId: string }) {
     update,
     setStatus,
     refresh,
+    splits,
+    saveSplits,
   } = useLedger(userId, handleSent);
   useEffect(() => keepSettingsSynced(userId), [userId]);
   const [view, setView] = useState<View>("home");
   const [busy, setBusy] = useState(false);
+  // The expense being split.
+  const [splitting, setSplitting] = useState<Expense | null>(null);
   // Text put back in the box to fix: an entry that found nothing, or one you tapped in the waiting list.
   const [draft, setDraft] = useState<{ text: string; n: number } | null>(null);
   // Quick add, opened from the + button on tabs other than Home (where it's always there).
@@ -236,6 +243,7 @@ function Home({ userId }: { userId: string }) {
   // Each screen gets a history entry, so Android's back gesture returns home instead of closing the app.
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      setSplitting(null);
       setAdding(false);
       setAnswer(null);
       const state = e.state as { view?: View; group?: SettingsGroup; fold?: string } | null;
@@ -247,6 +255,7 @@ function Home({ userId }: { userId: string }) {
   }, []);
 
   function open(v: View) {
+    setSplitting(null);
     setAdding(false);
     setAnswer(null);
     window.history.pushState({ view: v }, "");
@@ -563,7 +572,7 @@ function Home({ userId }: { userId: string }) {
     try {
       const rule = await recurringApi.save({
         item: e.item,
-        amount: e.amount,
+        amount: fullAmount(e),
         category: e.category,
         cadence,
         start_date: day,
@@ -616,6 +625,9 @@ function Home({ userId }: { userId: string }) {
   };
   const undoAdd = (rows: Expense[]) => () =>
     attempt(() => remove(rows.map((r) => r.id)), `${describe(rows)} is still there.`);
+
+  /** A "Split" button on the message, when just one thing was logged. */
+  const splitOne = (rows: Expense[]) => (rows.length === 1 ? () => setSplitting(rows[0]) : undefined);
 
   /** It's on this phone, waiting. Never "Added": the server doesn't have it yet. */
   function sayKept() {
@@ -673,7 +685,7 @@ function Home({ userId }: { userId: string }) {
       const { saved, missingPrice } = sent;
       if (saved.length) {
         feedback("log");
-        showToast({ text: `Added ${describe(saved)}${forDay(day)}${toTrip(trip)}${onCard(saved)}`, undo: undoAdd(saved) });
+        showToast({ text: `Added ${describe(saved)}${forDay(day)}${toTrip(trip)}${onCard(saved)}`, undo: undoAdd(saved), split: splitOne(saved) });
       }
       if (missingPrice.length) setAskQueue((q) => [...q, ...missingPrice.map((item) => ({ item, day, trip, card: payCard }))]);
       if (saved.length || missingPrice.length) return true;
@@ -702,7 +714,7 @@ function Home({ userId }: { userId: string }) {
       if (!sent) sayKept();
       else {
         feedback("log");
-        showToast({ text: `Added ${describe(sent.saved)}${forDay(on)}${toTrip(trip)}${onCard(sent.saved)}${hint}`, undo: undoAdd(sent.saved) });
+        showToast({ text: `Added ${describe(sent.saved)}${forDay(on)}${toTrip(trip)}${onCard(sent.saved)}${hint}`, undo: undoAdd(sent.saved), split: splitOne(sent.saved) });
       }
       return true;
     } catch {
@@ -783,7 +795,7 @@ function Home({ userId }: { userId: string }) {
       if (allHistory) rows = await getConfirmedRange(undefined, undefined, true);
       else rows = await getConfirmedRange(period.from.toISOString(), period.to.toISOString());
       const tripName = (id?: string | null) => (id ? (tripsApi.trips.find((t) => t.id === id)?.name ?? "Trip") : "");
-      const csv = ["Date,Description,Amount,Category,Source,Note,Trip,Original amount", ...rows.map((r) => [r.spent_at.slice(0, 10), r.item, r.amount.toFixed(2), r.category, r.source, r.note ?? "", tripName(r.trip_id), r.original_currency ? `${r.original_currency} ${r.original_amount}` : ""].map(csvCell).join(","))].join("\r\n");
+      const csv = ["Date,Description,Amount,Category,Source,Note,Trip,Original amount,Paid in full,Split with", ...rows.map((r) => [r.spent_at.slice(0, 10), r.item, r.amount.toFixed(2), r.category, r.source, r.note ?? "", tripName(r.trip_id), r.original_currency ? `${r.original_currency} ${r.original_amount}` : "", r.split?.length ? fullAmount(r).toFixed(2) : "", (r.split ?? []).map((o) => `${o.who} ${o.amount.toFixed(2)} ${{ open: "owes you", paid: "paid back", lost: "not paid back" }[o.state]}`).join("; ")].map(csvCell).join(","))].join("\r\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const a = document.createElement("a");
       a.href = url;
@@ -825,6 +837,61 @@ function Home({ userId }: { userId: string }) {
     attempt(() => update(id, patch), `Your change${name ? ` to ${name}` : ""} wasn't saved.`);
   }
 
+  function handleSplit(e: Expense, split: Owes[]) {
+    const patch = withSplit(e, split);
+    setSplitting(null);
+    attempt(
+      () => update(e.id, patch),
+      `${e.item} is split as it was before.`,
+      () => {
+        feedback("log");
+        showToast({
+          text: othersPart(split) > 0 ? `Split. ${money(patch.amount)} counts in your budget` : `${e.item} isn't split any more`,
+          undo: () => attempt(() => update(e.id, { amount: e.amount, split: e.split ?? null }), "The split is unchanged."),
+        });
+      },
+    );
+  }
+
+  /** Someone paid you back, or won't. */
+  function handleSettle(debts: Debt[], state: Owes["state"]) {
+    const before = [...new Set(debts.map((d) => d.expense))];
+    const { who } = debts[0].owes;
+    const total = money(totalOf(debts));
+    attempt(
+      () => saveSplits(settle(debts, state)),
+      `${who}'s ${total} is unchanged.`,
+      () => {
+        feedback(state === "paid" ? "keep" : "undo");
+        showToast({
+          text: { paid: `${who} paid you back ${total}`, lost: `${total} added to your spending`, open: `${who} owes you ${total} again` }[state],
+          undo: () => attempt(() => saveSplits(before), "That's still saved."),
+        });
+      },
+    );
+  }
+
+  async function copyReminder(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({ text: `Copied: “${text}”` });
+    } catch {
+      showToast({ text: `Couldn't copy. Here it is: “${text}”` });
+    }
+  }
+
+  const splitActions = { split: setSplitting, seeOwed: () => open("owed") };
+  const splitSheet = splitting && (
+    <SplitSheet
+      key={splitting.id}
+      expense={splitting}
+      people={peopleIn(splits).slice(0, 8)}
+      cards={cardSettings.cards}
+      onSave={(split) => handleSplit(splitting, split)}
+      onClose={() => setSplitting(null)}
+    />
+  );
+
   const duplicates = useMemo(() => findDuplicates(pending, expenses), [pending, expenses]);
 
   const undoKeep = (ids: string[]) => () => attempt(() => setStatus(ids, "pending"), "They're still kept.");
@@ -833,7 +900,7 @@ function Home({ userId }: { userId: string }) {
     attempt(
       () => setStatus([e.id], "confirmed", amount),
       `${e.item} is still in your Inbox.`,
-      () => showToast({ text: `Kept ${describe([{ ...e, amount: amount ?? e.amount }])}`, undo: undoKeep([e.id]) }),
+      () => showToast({ text: `Kept ${describe([{ ...e, amount: amount ?? e.amount }])}`, undo: undoKeep([e.id]), split: splitOne([{ ...e, status: "confirmed", amount: amount ?? e.amount ?? 0 }]) }),
     );
   }
 
@@ -895,6 +962,17 @@ function Home({ userId }: { userId: string }) {
           className="shrink-0 font-semibold text-accent-soft"
         >
           Try again
+        </button>
+      )}
+      {toast.split && (
+        <button
+          onClick={() => {
+            setToast(null);
+            toast.split?.();
+          }}
+          className="-my-3 min-h-11 px-1 font-semibold text-accent-soft"
+        >
+          Split
         </button>
       )}
       {toast.undo && (
@@ -997,6 +1075,7 @@ function Home({ userId }: { userId: string }) {
     return (
       <AddCategoryContext.Provider value={addCategory}>
       <CardsContext.Provider value={cardSettings.cards}>
+      <SplitContext.Provider value={splitActions}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
       <TripsContext.Provider value={tripsApi.trips}>
@@ -1208,6 +1287,8 @@ function Home({ userId }: { userId: string }) {
               onUpdateExpense={handleUpdate}
             />
           </div>
+        ) : view === "owed" ? (
+          <OwedScreen splits={splits} onSettle={handleSettle} onCopy={(t) => void copyReminder(t)} onBack={goHome} />
         ) : view === "budget" ? (
           <div className="flex flex-1 flex-col space-y-5 px-4 pb-24">
             <ScreenHeader title="Budget by month" subtitle="Your total and your pots" onBack={goHome} />
@@ -1315,6 +1396,7 @@ function Home({ userId }: { userId: string }) {
             }}
           />
         )}
+        {splitSheet}
         {/* Every tab can log an expense: + opens the same quick add as Home. */}
         <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10">
           <div className="pointer-events-auto mx-auto max-w-lg space-y-2 px-4 pb-[max(env(safe-area-inset-bottom),1rem)] empty:hidden">
@@ -1348,6 +1430,7 @@ function Home({ userId }: { userId: string }) {
       </TripsContext.Provider>
       </CadenceContext.Provider>
       </RepeatContext.Provider>
+      </SplitContext.Provider>
       </CardsContext.Provider>
       </AddCategoryContext.Provider>
     );
@@ -1424,6 +1507,7 @@ function Home({ userId }: { userId: string }) {
   return (
     <AddCategoryContext.Provider value={addCategory}>
       <CardsContext.Provider value={cardSettings.cards}>
+      <SplitContext.Provider value={splitActions}>
       <RepeatContext.Provider value={repeatExpense}>
       <CadenceContext.Provider value={cadenceById}>
       <TripsContext.Provider value={tripsApi.trips}>
@@ -1479,6 +1563,7 @@ function Home({ userId }: { userId: string }) {
             {notices}
             {/* Pinned: only shows when charges need checking. */}
             {pending.length > 0 && <InboxBanner pending={pending} onOpen={() => open("inbox")} />}
+            <OwedBanner splits={splits} onOpen={() => open("owed")} />
             {currentTrip && currentTripExpenses && !arranging && (() => {
               const s = tripStats(currentTrip, currentTripExpenses);
               const used = currentTrip.budget ? Math.min(1, s.spent / currentTrip.budget) : (s.dayOf ?? 0) / s.days;
@@ -1605,6 +1690,7 @@ function Home({ userId }: { userId: string }) {
         )}
       </main>
 
+      {splitSheet}
       {/* Thumb zone: everything you need to log lives at the bottom. */}
       <div className="fixed inset-x-0 bottom-0 z-10 bg-gradient-to-t from-bg via-bg to-transparent pt-8">
         <div className="mx-auto max-w-lg space-y-2 px-4 pb-[max(env(safe-area-inset-bottom),1rem)]">
@@ -1641,6 +1727,7 @@ function Home({ userId }: { userId: string }) {
     </TripsContext.Provider>
       </CadenceContext.Provider>
       </RepeatContext.Provider>
+      </SplitContext.Provider>
       </CardsContext.Provider>
       </AddCategoryContext.Provider>
   );
