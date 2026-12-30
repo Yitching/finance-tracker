@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { dateValue, dayLabel, onDay } from "../lib/money";
 import { looksLikeQuestion } from "../lib/question";
 import { CATEGORY_EMOJI, type Remembered } from "../lib/types";
+import { Chips } from "./Chips";
 import { DayPicker } from "./DayPicker";
 
 // Minimal typing for the browser Speech API (Chrome on Android exposes the webkit one).
@@ -29,6 +30,10 @@ type Props = {
   onRemembered: (item: string, amount: number, category: string) => Promise<boolean>;
   onPhoto: (file: File) => Promise<void>;
   onStatement: (file: File) => Promise<void>;
+  /** Log one of your usuals with one tap. */
+  onUsual: (m: Remembered) => void;
+  /** Show the usuals straight away, not only once the box is tapped. */
+  usualsOpen?: boolean;
   memory: Remembered[];
   busy: boolean;
   /** The day new entries go on, "YYYY-MM-DD"; null means today. */
@@ -50,9 +55,11 @@ function matchMemory(text: string, memory: Remembered[]) {
   return memory.find((m) => m.item_key === q) ?? memory.find((m) => m.item_key.startsWith(q)) ?? null;
 }
 
-export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, memory, busy, day, onDayChange, trip }: Props) {
+export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, onUsual, usualsOpen = false, memory, busy, day, onDayChange, trip }: Props) {
   const [text, setText] = useState(draft?.text ?? "");
   const [listening, setListening] = useState(false);
+  // Opened by a tap, not by focus: the box takes focus by itself when the app opens.
+  const [usuals, setUsuals] = useState(usualsOpen);
   // An amount you've edited, tied to the item it was edited for.
   const [edited, setEdited] = useState<{ key: string; value: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -123,6 +130,15 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
       }}
       className={`rounded-3xl bg-card p-2 shadow-[0_10px_40px_-8px_rgba(255,122,89,0.55)] ring-1 ring-line transition-shadow focus-within:shadow-[0_12px_48px_-6px_rgba(255,92,138,0.6)] focus-within:ring-2 focus-within:ring-pop-1 dark:shadow-[0_10px_40px_-10px_rgba(255,122,89,0.3)] ${day ? "ring-2 ring-accent" : ""}`}
     >
+      {usuals && !text && (
+        <Chips
+          memory={memory}
+          onTap={(m) => {
+            setUsuals(usualsOpen);
+            onUsual(m);
+          }}
+        />
+      )}
       {/* The glow is static, so it costs nothing per frame. Keep it. */}
       {/* Backfilling a missed day: everything you log goes on the picked day until you clear it. */}
       <div className="@container flex items-center gap-1 px-1 pb-1">
@@ -201,6 +217,8 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
           ref={inputRef}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onClick={() => setUsuals(true)}
+          onBlur={() => setUsuals(usualsOpen)}
           placeholder={busy ? "Got it, sorting…" : "kopi, chicken rice 5.5, grab 12"}
           enterKeyHint="send"
           autoComplete="off"

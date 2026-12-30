@@ -11,10 +11,8 @@ import { supabase } from "./supabase";
 export const HOME_SECTIONS = [
   { id: "safe", label: "Safe to spend", emoji: "💸" },
   { id: "pots", label: "Pots", emoji: "🫙" },
-  { id: "chips", label: "Usual around now", emoji: "⚡" },
-  { id: "summary", label: "Today / This week", emoji: "📅" },
-  { id: "insights", label: "Insights", emoji: "✨" },
   { id: "recent", label: "Recent expenses", emoji: "🧾" },
+  { id: "insights", label: "Insights", emoji: "✨" },
 ] as const;
 
 export type HomeSectionId = (typeof HOME_SECTIONS)[number]["id"];
@@ -29,7 +27,9 @@ function clean(value: unknown): HomeLayout | null {
   if (!value || typeof value !== "object") return null;
   const v = value as { order?: unknown; hidden?: unknown };
   if (!Array.isArray(v.order)) return null;
-  const order = [...new Set(v.order.filter(isId))];
+  let order = [...new Set(v.order.filter(isId))];
+  // Saved before Home got shorter (it still lists the usuals), and never rearranged: use the new order.
+  if (v.order.includes("chips") && order.join() === "safe,pots,insights,recent") order = [...IDS];
   for (const id of IDS) if (!order.includes(id)) order.push(id);
   const hidden = Array.isArray(v.hidden) ? [...new Set(v.hidden.filter(isId))] : [];
   return { order, hidden };

@@ -10,8 +10,8 @@ const amt = (n: number) => (Number.isInteger(n) ? moneyWhole(n) : money(n));
 /**
  * Home hero: one number, what you can still spend today and stay on budget.
  * Money left before today, spread over the days left, minus what you've logged today.
- * Under it: the month at a glance, and a "what if" slider that shows how tomorrow's
- * share changes before you buy something.
+ * Under it: the month at a glance. Tap the number for what's held back, and a "what if"
+ * slider that shows how tomorrow's share changes before you buy something.
  */
 export function SafeToSpend({
   safe: s,
@@ -78,17 +78,19 @@ export function SafeToSpend({
       : overToday
         ? [`−${money(-s.safeToday)}`, "over today"]
         : [money(s.safeToday), null];
+  // On a good day one short phrase beside the number says it all.
+  const calm = !over && !s.budgetGone && !overToday;
   const sub = over
     ? `Your next budget starts on ${nextStart}. Until then, every dollar adds to the overspend.`
     : s.budgetGone
       ? `The rest of the budget is held for bills. A fresh ${amt(nextBudget)} starts on ${nextStart}.`
       : overToday
         ? tomorrowShare !== null
-          ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)} a day, a little lower to make up for it.`
+          ? `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. Tomorrow's share is ${money(tomorrowShare)}.`
           : `You've spent ${money(s.spentToday)} of today's ${money(s.allowance)}. A fresh ${amt(nextBudget)} starts on ${nextStart}.`
         : s.spentToday > 0
-          ? `You've logged ${money(s.spentToday)} of today's ${money(s.allowance)}.`
-          : `Your share for today is ${money(s.allowance)}. Nothing logged yet.`;
+          ? `left of today's ${money(s.allowance)}`
+          : "nothing logged yet";
 
   // Over for the month, with a daily target: the headline becomes today's target, since
   // "how much is left this month" no longer helps. The overspend moves to the line below.
@@ -103,6 +105,9 @@ export function SafeToSpend({
     const endsOver = s.total + s.committed - budget + Math.max(0, goal.rest - s.spentToday);
     line = `${amt(target.value.weekday)} on weekdays, ${amt(target.value.weekend)} on weekends until ${nextStart}. You're ${money(s.total - budget)} over this month; sticking to it ends the month about ${moneyWhole(endsOver)} over.`;
   }
+  const canOpen = !over && !s.budgetGone && tomorrow !== null;
+  const open = canOpen && whatIfOpen;
+  const Top = canOpen ? "button" : "div";
   const saveTarget = () => {
     if (!targetDraft || !target) return;
     const wd = Number(targetDraft.weekday);
@@ -114,18 +119,29 @@ export function SafeToSpend({
 
   return (
     <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-bold text-white">{label}</span>
-        <span className="flex-1" />
-        <span className="text-xs text-white">
-          {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
+      <Top
+        {...(canOpen && { onClick: () => setWhatIfOpen((o) => !o), "aria-expanded": open })}
+        className="block w-full text-left"
+      >
+        <span className="flex items-center gap-2">
+          <span className="text-sm font-bold text-white">{label}</span>
+          <span className="flex-1" />
+          <span className="text-xs text-white">
+            {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
+          </span>
+          {canOpen && (
+            <svg viewBox="0 0 12 12" className={`size-3 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden>
+              <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
         </span>
-      </div>
-      <div className="animate-pop mt-1 flex flex-wrap items-baseline gap-x-2">
-        <span className="font-display text-5xl font-extrabold tracking-tight tabular-nums">{headline[0]}</span>
-        {headline[1] && <span className="text-base font-bold text-white">{headline[1]}</span>}
-      </div>
-      <p className="mt-1 text-sm text-white">{line}</p>
+        <span className="animate-pop mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
+          <span className="font-display text-[2.5rem] leading-[1.15] font-extrabold tracking-tight tabular-nums">{headline[0]}</span>
+          {headline[1] && <span className="text-base font-bold text-white">{headline[1]}</span>}
+          {calm && <span className="text-sm text-white tabular-nums">{line}</span>}
+        </span>
+      </Top>
+      {!calm && <p className="mt-1 text-sm text-white">{line}</p>}
 
       {s.billsToday > 0 && (
         <p className="mt-1 text-xs text-white">
@@ -212,14 +228,6 @@ export function SafeToSpend({
           )}
         </div>
       )}
-      {s.committed > 0 && !s.budgetGone && (
-        <p className="mt-0.5 text-xs text-white">{money(s.committed)} held back for bills due before {nextStart}.</p>
-      )}
-      {recovery && recovery.off > 0 && (
-        <p className="mt-0.5 text-xs text-white">
-          This month's budget is {moneyWhole(budget)}: {money(recovery.off)} off to pay back an earlier month.
-        </p>
-      )}
 
       {/* Over for the whole month: pay it back over the next 1–3 months instead of just showing red. */}
       {recovery && over && (
@@ -274,20 +282,20 @@ export function SafeToSpend({
         </div>
       )}
 
-      <div className="mt-3">
-        <div className="flex items-baseline justify-between gap-2 text-xs text-white">
+      <div className="mt-2 flex flex-col-reverse">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-xs text-white">
           <button
             onClick={onOpenBudget}
             aria-label={`${periodTitle(period, statementDay)}: ${moneyWhole(s.total)} of ${moneyWhole(budget)}. Change budget`}
             className="-my-2 min-w-0 truncate py-2 text-left underline decoration-white/40 underline-offset-4"
           >
-            {periodTitle(period, statementDay)} · {moneyWhole(s.total)} of {moneyWhole(budget)}
+            {moneyWhole(s.total)} of {moneyWhole(budget)} this {statementDay ? "bill" : "month"}
           </button>
           {s.projected !== null && (
             <span className="shrink-0 tabular-nums">On pace for {moneyWhole(s.projected)}</span>
           )}
         </div>
-        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/30" aria-hidden>
+        <div className="h-1.5 overflow-hidden rounded-full bg-white/30" aria-hidden>
           <div
             className="h-full rounded-full bg-white"
             style={{ width: `${used * 100}%`, transition: "width 0.8s cubic-bezier(0.22, 1, 0.36, 1)" }}
@@ -295,38 +303,37 @@ export function SafeToSpend({
         </div>
       </div>
 
-      {!over && !s.budgetGone && tomorrow !== null && (
-        <div className="mt-3">
-          <button
-            onClick={() => setWhatIfOpen((o) => !o)}
-            aria-expanded={whatIfOpen}
-            className="text-sm font-bold text-white underline decoration-white/40 underline-offset-4 active:scale-95"
-          >
-            {whatIfOpen ? "Hide what if" : "What if I spend more today?"}
-          </button>
-          {whatIfOpen && (
-            <div className="animate-fade-up mt-2 rounded-2xl bg-black/15 p-3">
-              <input
-                type="range"
-                min={0}
-                max={sliderMax}
-                step={5}
-                value={extra}
-                onChange={(e) => setExtra(Number(e.target.value))}
-                aria-label="Extra spend today"
-                className="range-on-pop w-full"
-              />
-              <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
-                <span>
-                  Extra <b className="text-lg tabular-nums">{moneyWhole(extra)}</b>
-                </span>
-                <span className="text-right">
-                  Tomorrow's share <b className="text-lg tabular-nums">{money(tomorrow)}</b>
-                </span>
-              </div>
-            </div>
-          )}
+      {open && (
+        <div className="animate-fade-up mt-3 rounded-2xl bg-black/15 p-3">
+          <p className="text-sm font-bold">What if I spend more today?</p>
+          <input
+            type="range"
+            min={0}
+            max={sliderMax}
+            step={5}
+            value={extra}
+            onChange={(e) => setExtra(Number(e.target.value))}
+            aria-label="Extra spend today"
+            className="range-on-pop mt-1 w-full"
+          />
+          <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
+            <span>
+              Extra <b className="text-lg tabular-nums">{moneyWhole(extra)}</b>
+            </span>
+            <span className="text-right">
+              Tomorrow's share <b className="text-lg tabular-nums">{money(tomorrow)}</b>
+            </span>
+          </div>
         </div>
+      )}
+      {/* What the number already leaves out: with the rest of the detail, or always if there's nothing to open. */}
+      {(open || !canOpen) && s.committed > 0 && !s.budgetGone && (
+        <p className="mt-2 text-xs text-white">{money(s.committed)} held back for bills due before {nextStart}.</p>
+      )}
+      {(open || !canOpen) && recovery && recovery.off > 0 && (
+        <p className="mt-2 text-xs text-white">
+          This month's budget is {moneyWhole(budget)}: {money(recovery.off)} off to pay back an earlier month.
+        </p>
       )}
       {statementOut && s.daysLeft <= 7 && <div className="mt-3">{statementOut}</div>}
     </section>
