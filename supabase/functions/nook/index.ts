@@ -7,7 +7,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { cors, json } from "../_shared/http.ts";
-import { handle, type Store } from "../_shared/nookSync.ts";
+import { charged, handle, shareOf, type Store } from "../_shared/nookSync.ts";
 
 // Service role: nook has no user session, so every query filters by the code's user.
 const admin = createClient(
@@ -31,10 +31,14 @@ function storeFor(userId: string): Store {
   return {
     async find(externalId) {
       const { data, error } = await table()
-        .select("id, item, merchant, amount, spent_at")
+        .select("id, item, merchant, amount, spent_at, split")
         .eq("user_id", userId).eq("external_id", externalId).maybeSingle();
       check(error);
-      if (data) return data;
+      if (data) {
+        // nook only knows the full charge, so that's what it compares with.
+        const { split, ...row } = data;
+        return { ...row, amount: row.amount === null ? null : charged(Number(row.amount), split) };
+      }
       const old = await tossed().select("expense").eq("user_id", userId).eq("external_id", externalId).limit(1).maybeSingle();
       check(old.error);
       return old.data ? { ...old.data.expense, tossed: true } : null;
@@ -50,7 +54,13 @@ function storeFor(userId: string): Store {
         check((await tossed().update({ expense: { id, ...expense, ...patch } }).eq("user_id", userId).eq("id", id)).error);
         return;
       }
-      check((await table().update(patch).eq("user_id", userId).eq("id", id)).error);
+      let change: Record<string, unknown> = patch;
+      if (typeof patch.amount === "number") {
+        const { data, error } = await table().select("split").eq("user_id", userId).eq("id", id).maybeSingle();
+        check(error);
+        change = { ...patch, ...shareOf(patch.amount, data?.split ?? null) };
+      }
+      check((await table().update(change).eq("user_id", userId).eq("id", id)).error);
     },
     async remove({ id, tossed: isTossed }) {
       check((await (isTossed ? tossed() : table()).delete().eq("user_id", userId).eq("id", id)).error);

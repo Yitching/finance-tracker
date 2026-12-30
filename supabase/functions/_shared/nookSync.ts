@@ -45,6 +45,17 @@ export function guessCategory(title: string, bill: boolean): string {
   return "Others";
 }
 
+type Owes = { amount: number; state: string };
+/** What was charged: your share (`amount`) plus what others owe or have paid back. */
+export const charged = (amount: number, split: Owes[] | null) =>
+  Math.round((amount + others(split)) * 100) / 100;
+/** The charge changed on something you split: others still owe the same. A split bigger than the charge is dropped. */
+export function shareOf(full: number, split: Owes[] | null): { amount: number; split?: null } {
+  const left = Math.round((full - others(split)) * 100) / 100;
+  return left >= 0 ? { amount: left } : { amount: full, split: null };
+}
+const others = (split: Owes[] | null) => (split ?? []).reduce((s, o) => s + (o.state === "lost" ? 0 : o.amount), 0);
+
 const bad = (error: string): Result => ({ status: 400, body: { error } });
 
 function isDay(v: unknown): v is string {

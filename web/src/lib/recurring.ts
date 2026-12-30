@@ -1,3 +1,4 @@
+import { fullAmount } from "./splits";
 import type { Expense } from "./types";
 
 export type RecurringCandidate = {
@@ -41,12 +42,12 @@ export function findRecurring(expenses: Expense[]): RecurringCandidate[] {
     const ordered = [...rows].sort((a, b) => new Date(a.spent_at).getTime() - new Date(b.spent_at).getTime());
     const intervals = ordered.slice(1).map((e, i) => (new Date(e.spent_at).getTime() - new Date(ordered[i].spent_at).getTime()) / DAY);
     const interval = median(intervals); const intervalSpread = Math.max(...intervals.map((n) => Math.abs(n - interval))) / interval;
-    const earlier = ordered.slice(0, -1).map((e) => e.amount);
+    const earlier = ordered.slice(0, -1).map(fullAmount); // splitting one isn't a price change
     const amount = median(earlier); const amountSpread = Math.max(...earlier.map((a) => Math.abs(a - amount))) / Math.max(amount, 1);
-    const last = ordered[ordered.length - 1];
-    const lastJump = Math.abs(last.amount - amount) / Math.max(amount, 1);
+    const last = ordered[ordered.length - 1]; const lastAmount = fullAmount(last);
+    const lastJump = Math.abs(lastAmount - amount) / Math.max(amount, 1);
     if (!Number.isFinite(interval) || interval < 5 || interval > 120 || intervalSpread > 0.25 || amountSpread > 0.15 || lastJump > 0.5) continue;
-    const change = last.amount - amount;
+    const change = lastAmount - amount;
     const priceChange = Math.abs(change) >= 0.5 && Math.abs(change) >= amount * 0.02 ? change : 0;
     found.push({
       key,
@@ -55,9 +56,9 @@ export function findRecurring(expenses: Expense[]): RecurringCandidate[] {
       cadence: cadence(interval),
       intervalDays: interval,
       typicalAmount: amount,
-      lastAmount: last.amount,
+      lastAmount: lastAmount,
       lastDate: last.spent_at,
-      expectedAmount: priceChange ? last.amount : amount,
+      expectedAmount: priceChange ? lastAmount : amount,
       priceChange,
       nextDate: new Date(new Date(last.spent_at).getTime() + interval * DAY).toISOString(),
       occurrences: ordered.length,

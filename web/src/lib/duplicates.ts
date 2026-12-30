@@ -1,3 +1,4 @@
+import { fullAmount } from "./splits";
 import type { Expense, PendingExpense } from "./types";
 
 /** You typed it yourself around the time the bank alert came in. */
@@ -21,10 +22,10 @@ export function findDuplicates(pending: PendingExpense[], confirmed: Expense[]) 
   const out = new Map<string, PendingExpense>();
   for (const p of pending) {
     if (p.amount === null) continue;
-    const amount = cents(p.amount);
+    const amount = cents(fullAmount(p)); // the bank alert says the full charge, even once you've split it
     const near = (e: PendingExpense, window: number) =>
       e.amount !== null &&
-      cents(e.amount) === amount &&
+      cents(fullAmount(e)) === amount &&
       Math.abs(time(e) - time(p)) <= (fromNook(e) !== fromNook(p) ? NOOK_WINDOW : window);
     const match =
       confirmed.find((e) => near(e, CONFIRMED_WINDOW)) ??

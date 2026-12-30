@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 // @ts-ignore Node needs the extension
-import { handle, spentAt, type NewRow, type Row, type Store } from "./nookSync.ts";
+import { charged, handle, shareOf, spentAt, type NewRow, type Row, type Store } from "./nookSync.ts";
 
 const NOW = Date.parse("2026-12-28T01:00:00Z"); // 9am in Singapore
 
@@ -69,4 +69,12 @@ test("refuses anything malformed", async () => {
 test("today means now, in Singapore", () => {
   const lateUtc = Date.parse("2026-12-27T17:00:00Z"); // already the 28th in Singapore
   assert.equal(spentAt("2026-12-28", lateUtc), new Date(lateUtc).toISOString());
+});
+
+test("a new amount on something you split changes your share, not theirs", () => {
+  const split = [{ amount: 20, state: "open" }, { amount: 10, state: "paid" }, { amount: 5, state: "lost" }];
+  assert.equal(charged(30, split), 60);
+  assert.deepEqual(shareOf(70.1, split), { amount: 40.1 });
+  assert.deepEqual(shareOf(25, split), { amount: 25, split: null });
+  assert.deepEqual(shareOf(25, null), { amount: 25 });
 });

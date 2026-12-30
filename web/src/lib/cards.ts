@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import { isNewerHere, saveSetting } from "./saveSetting";
+import { fullAmount, othersPart } from "./splits";
 import { supabase } from "./supabase";
 import { CATEGORIES, type Expense } from "./types";
 
@@ -177,6 +178,8 @@ export type CardProgress = {
   /** Bonus spend left this period; null = no cap. */
   bonusRoom: number | null;
   unlocked: boolean;
+  /** How much of `spend` was for people you split with. */
+  forOthers: number;
   /** Spend still needed to unlock the bonus. */
   toUnlock: number;
   /** Miles or cashback dollars earned so far. */
@@ -192,8 +195,8 @@ export const valuePerDollar = (card: Card, rate: number, mileValue: number) =>
   card.unit === "cashback" ? rate / 100 : (rate * mileValue) / 100;
 
 export function cardProgress(card: Card, rows: Expense[], mileValue: number): CardProgress {
-  const spend = rows.reduce((s, e) => s + e.amount, 0);
-  const inBonus = rows.filter((e) => bonusOn(card, e.category)).reduce((s, e) => s + e.amount, 0);
+  const spend = rows.reduce((s, e) => s + fullAmount(e), 0);
+  const inBonus = rows.filter((e) => bonusOn(card, e.category)).reduce((s, e) => s + fullAmount(e), 0);
   const bonusSpend = card.bonusCap === null ? inBonus : Math.min(inBonus, card.bonusCap);
   const unlocked = !card.minSpend || spend >= card.minSpend;
   const earnedAt = (bonusPays: boolean) => {
@@ -207,6 +210,7 @@ export function cardProgress(card: Card, rows: Expense[], mileValue: number): Ca
     card,
     spend,
     charges: rows.length,
+    forOthers: rows.reduce((s, e) => s + othersPart(e.split), 0),
     bonusSpend,
     bonusRoom: card.bonusCap === null ? null : Math.max(0, card.bonusCap - inBonus),
     unlocked,

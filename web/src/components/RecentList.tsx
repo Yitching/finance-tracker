@@ -7,6 +7,7 @@ import { DayPicker } from "./DayPicker";
 import { CardsContext, cardFor } from "../lib/cards";
 import { BANK_SOURCES, CadenceContext, RepeatContext } from "../lib/recurringExpenses";
 import { RecurringTag, RepeatIcon } from "./RepeatIcon";
+import { fullAmount, othersPart, SplitContext } from "../lib/splits";
 import { foreignMoney, TripsContext } from "../lib/trips";
 
 type Props = {
@@ -85,6 +86,7 @@ export function RecentList({ expenses, onDelete, onUpdate, limit, week = 0 }: Pr
                       {e.original_currency && e.original_amount != null && (
                         <span className="block text-xs text-ink-faint tabular-nums">{foreignMoney(e.original_amount, e.original_currency)}</span>
                       )}
+                      {!!e.split?.length && <SplitNote expense={e} />}
                       {e.recurring_id && <RecurringTag cadence={cadenceOf[e.recurring_id]} />}
                       {e.note && <span className="block truncate text-xs text-ink-soft">📝 {e.note}</span>}
                     </span>
@@ -100,6 +102,18 @@ export function RecentList({ expenses, onDelete, onUpdate, limit, week = 0 }: Pr
   );
 }
 
+/** "Your share of $60.00 · Sis owes $30.00". */
+function SplitNote({ expense }: { expense: Expense }) {
+  const open = (expense.split ?? []).filter((o) => o.state === "open");
+  const lost = (expense.split ?? []).some((o) => o.state === "lost");
+  return (
+    <span className="block text-xs text-ink-soft tabular-nums">
+      {othersPart(expense.split) > 0 ? `Your share of ${money(fullAmount(expense))}` : "Split"} ·{" "}
+      {open.length ? open.map((o) => `${o.who} owes ${money(o.amount)}`).join(", ") : lost ? "settled" : "all paid back"}
+    </span>
+  );
+}
+
 function EditRow({
   expense,
   onSave,
@@ -112,7 +126,7 @@ function EditRow({
   onDone: () => void;
 }) {
   const [item, setItem] = useState(expense.item);
-  const [amount, setAmount] = useState(String(expense.amount));
+  const [amount, setAmount] = useState(String(fullAmount(expense)));
   const [category, setCategory] = useState(expense.category);
   const [day, setDay] = useState(dateValue(new Date(expense.spent_at)));
   const [note, setNote] = useState(expense.note ?? "");
@@ -123,9 +137,27 @@ function EditRow({
   const trips = useContext(TripsContext);
   const [trip, setTrip] = useState<string | null>(expense.trip_id ?? null);
   const repeat = useContext(RepeatContext);
+  const splits = useContext(SplitContext);
+  const others = othersPart(expense.split);
   const canRepeat = !!repeat && !expense.recurring_id;
   // Bank charges arrive by themselves: mark them as recurring instead of adding copies.
   const fromBank = BANK_SOURCES.includes(expense.source);
+
+  // The box shows what was charged, so your share is what's left after the others.
+  const full = amount.trim() && Number(amount) >= 0 ? Number(amount) : fullAmount(expense);
+  const tooSmall = full < others;
+  const moved = day !== dateValue(new Date(expense.spent_at));
+  const patch: ExpensePatch = {
+    item: item.trim() || expense.item,
+    amount: Math.round((full - others) * 100) / 100,
+    category,
+    note: note.trim() || null,
+    ...(card !== initialCard ? { card } : {}),
+    ...(trip !== (expense.trip_id ?? null) ? { trip_id: trip } : {}),
+    // Same time of day, new date
+    ...(moved ? { spent_at: onDay(day, new Date(expense.spent_at)).toISOString() } : {}),
+  };
+  const changed = (Object.keys(patch) as (keyof ExpensePatch)[]).some((k) => (patch[k] ?? null) !== (expense[k] ?? null));
 
   return (
     <li className="space-y-3 bg-bg/60 px-4 py-3">
@@ -142,6 +174,37 @@ function EditRow({
           className="w-24 rounded-xl bg-card px-3 py-2 text-right tabular-nums outline-none ring-1 ring-line focus:ring-accent"
         />
       </div>
+      {tooSmall && (
+        <p role="alert" className="text-sm text-danger">
+          Others owe {money(others)} of this. Change the split first.
+        </p>
+      )}
+      {splits && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!!expense.split?.length && (
+            <span className="w-full text-xs text-ink-soft tabular-nums">
+              Your share is {money(Math.max(0, full - others))}. The box above is what was charged.
+            </span>
+          )}
+          <button
+            disabled={tooSmall}
+            onClick={() => {
+              // Keep anything you changed here before moving on to the split.
+              if (changed) onSave(patch);
+              onDone();
+              splits.split({ ...expense, ...patch });
+            }}
+            className="min-h-9 rounded-full bg-card px-3 py-1.5 text-xs font-bold ring-1 ring-line transition active:scale-95 disabled:opacity-40"
+          >
+            🤝 {expense.split?.length ? "Change split" : "Split with someone"}
+          </button>
+          {!!expense.split?.length && (
+            <button onClick={splits.seeOwed} className="min-h-9 px-2 text-xs font-bold text-accent">
+              Who owes you
+            </button>
+          )}
+        </div>
+      )}
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
@@ -228,21 +291,9 @@ function EditRow({
           Cancel
         </button>
         <button
-          onClick={() => {
-            const n = Number(amount);
-            const moved = day !== dateValue(new Date(expense.spent_at));
-            onSave({
-              item: item.trim() || expense.item,
-              amount: Number.isFinite(n) && n >= 0 ? n : expense.amount,
-              category,
-              note: note.trim() || null,
-              ...(card !== initialCard ? { card } : {}),
-              ...(trip !== (expense.trip_id ?? null) ? { trip_id: trip } : {}),
-              // Same time of day, new date
-              ...(moved ? { spent_at: onDay(day, new Date(expense.spent_at)).toISOString() } : {}),
-            });
-          }}
-          className="rounded-xl bg-accent px-4 py-2 text-on-accent"
+          disabled={tooSmall}
+          onClick={() => onSave(patch)}
+          className="rounded-xl bg-accent px-4 py-2 text-on-accent disabled:opacity-40"
         >
           Save
         </button>
