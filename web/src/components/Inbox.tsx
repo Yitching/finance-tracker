@@ -1,4 +1,3 @@
-import { Icon } from "./Icons";
 import { useEffect, useRef, useState } from "react";
 import { feedback } from "../lib/feedback";
 import { dayLabel, money, timeLabel } from "../lib/money";
@@ -16,31 +15,18 @@ function headline(rows: PendingExpense[]) {
   return `${rows.length} to confirm · ${money(sum(rows))}${unpriced ? ` · ${unpriced} without amount` : ""}`;
 }
 
-/** Home-screen nudge. A quiet row, so Safe to spend stays the one bright card. */
+/** Home-screen nudge: one quiet line, so Safe to spend stays the one bright card. */
 export function InboxBanner({ pending, onOpen }: { pending: PendingExpense[]; onOpen: () => void }) {
-  const unpriced = pending.filter((e) => e.amount === null).length;
   return (
     <button
       onClick={onOpen}
-      className="flex w-full items-center gap-3 rounded-3xl bg-card px-4 py-3 text-left transition active:scale-[0.98]"
+      className="flex min-h-11 w-full items-center gap-2.5 rounded-2xl bg-card px-4 text-left text-sm font-bold transition active:scale-[0.98]"
     >
-      <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-accent/15 text-accent">
-        <Icon name="inbox" />
+      <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-accent px-1 text-xs text-on-accent tabular-nums">
+        {pending.length}
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-bold">
-          {pending.length} charge{pending.length === 1 ? "" : "s"} to confirm
-        </span>
-        <span className="block text-sm text-ink-soft tabular-nums">
-          {[
-            unpriced < pending.length && money(sum(pending)),
-            unpriced > 0 && `${unpriced} need${unpriced === 1 ? "s" : ""} an amount`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      </span>
-      <Icon name="next" className="size-5 text-ink-faint" />
+      <span className="min-w-0 flex-1">charge{pending.length === 1 ? "" : "s"} to confirm</span>
+      <span className="text-accent">Check</span>
     </button>
   );
 }

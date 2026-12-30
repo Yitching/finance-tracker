@@ -44,7 +44,7 @@ export function HomeLayoutSettings({
         )}
       </div>
       <p className="text-sm text-ink-soft">
-        Put Home's sections in the order you like, and hide the ones you don't use. The Inbox banner always stays at the
+        Put Home's sections in the order you like, and hide the ones you don't use. Charges to confirm always stay at the
         top when charges need checking.
       </p>
       <button

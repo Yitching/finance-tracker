@@ -15,9 +15,11 @@ type Props = {
   onUpdate: (id: string, patch: ExpensePatch) => void;
   /** Most rows to show; omit to show everything (the Spending screen). */
   limit?: number;
+  /** This week's total, shown beside the first day (Home). */
+  week?: number;
 };
 
-export function RecentList({ expenses, onDelete, onUpdate, limit }: Props) {
+export function RecentList({ expenses, onDelete, onUpdate, limit, week = 0 }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
   const cadenceOf = useContext(CadenceContext);
 
@@ -46,7 +48,10 @@ export function RecentList({ expenses, onDelete, onUpdate, limit }: Props) {
       {groups.map(([label, rows], gi) => (
         <section key={label} className="animate-fade-up" style={{ animationDelay: `${Math.min(gi, 4) * 70}ms` }}>
           <div className="mb-1.5 flex items-baseline justify-between px-2 text-xs font-bold tracking-wide text-ink-faint uppercase">
-            <span>{label}</span>
+            <span>
+              {label}
+              {gi === 0 && week > 0 && <span className="font-semibold tracking-normal normal-case tabular-nums"> · {money(week)} this week</span>}
+            </span>
             <span className="normal-case tabular-nums">{money(rows.reduce((s, r) => s + r.amount, 0))}</span>
           </div>
           <ul className="divide-y divide-line overflow-hidden rounded-3xl bg-card">

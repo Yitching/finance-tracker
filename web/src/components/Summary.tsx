@@ -1,44 +1,8 @@
 import { useMemo } from "react";
-import { money, startOfDay, startOfWeek } from "../lib/money";
+import { money } from "../lib/money";
 import type { Period } from "../lib/period";
 import { CATEGORY_EMOJI, type Expense } from "../lib/types";
 import { categoryBar, categoryChip } from "../lib/categoryStyle";
-
-/** Home's one-liner: "Today $12.30 · This week $84.10 ›", opens the full breakdown. */
-export function SummaryStrip({ expenses, onOpen }: { expenses: Expense[]; onOpen: () => void }) {
-  const { today, week } = useMemo(() => {
-    const d = startOfDay().getTime();
-    const w = startOfWeek().getTime();
-    let today = 0;
-    let week = 0;
-    for (const e of expenses) {
-      const t = new Date(e.spent_at).getTime();
-      if (t >= w) week += e.amount;
-      if (t >= d) today += e.amount;
-    }
-    return { today, week };
-  }, [expenses]);
-
-  return (
-    <button
-      onClick={onOpen}
-      aria-label="Spending breakdown"
-      className="@container flex w-full items-center gap-2 rounded-3xl bg-card p-2 text-left transition active:scale-[0.99] @min-[22rem]:gap-3"
-    >
-      <span className="min-w-0 flex-1 rounded-2xl bg-lime-200/70 px-3 py-3 dark:bg-lime-300 on-pastel @min-[22rem]:px-4">
-        <span className="block text-xs font-semibold text-ink-soft">Today</span>
-        <span className="block truncate text-lg font-extrabold tabular-nums @min-[22rem]:text-xl">{money(today)}</span>
-      </span>
-      <span className="min-w-0 flex-1 rounded-2xl bg-amber-100 px-3 py-3 dark:bg-amber-300 on-pastel @min-[22rem]:px-4">
-        <span className="block text-xs font-semibold text-ink-soft">This week</span>
-        <span className="block truncate text-lg font-extrabold tabular-nums @min-[22rem]:text-xl">{money(week)}</span>
-      </span>
-      <span className="shrink-0 rounded-full bg-ink px-3 py-2 text-xs font-bold whitespace-nowrap text-bg">
-        <span className="@max-[22rem]:hidden">Breakdown </span>›
-      </span>
-    </button>
-  );
-}
 
 /**
  * Spending for one period (a calendar month or a billing cycle), with its categories

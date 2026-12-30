@@ -12,7 +12,7 @@ type Props = {
  * One-tap logging for things you buy all the time.
  * Ranked by how often you buy each item around this hour of the day,
  * so 8am shows kopi and 12:30pm shows your usual lunch.
- * Lives at the top of Home, well away from the text box, so it's hard to tap by accident.
+ * Appears above the text box once you tap it, so it's never in the way of a stray thumb.
  */
 export function Chips({ memory, onTap }: Props) {
   const chips = useMemo(() => {
@@ -31,24 +31,25 @@ export function Chips({ memory, onTap }: Props) {
   if (!chips.length) return null;
 
   return (
-    <section>
-      <div className="mb-1.5 px-1 text-xs font-semibold tracking-wide text-ink-faint uppercase">
-        Usual around now · one tap
-      </div>
-      {/* The fade on the right says "there's more, swipe". */}
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]">
-        {chips.map((m) => (
-          <button
-            key={m.item_key}
-            onClick={() => onTap(m)}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm shadow-sm ring-1 ring-line transition active:scale-95 ${categoryChip(m.category)}`}
-          >
-            <span>{CATEGORY_EMOJI[m.category] ?? "📦"}</span>
-            <span className="font-semibold">{m.display_name}</span>
-            <span className="text-ink-soft">{money(m.last_amount)}</span>
-          </button>
-        ))}
-      </div>
-    </section>
+    // The fade on the right says "there's more, swipe". Pressing one mustn't take the keyboard away first.
+    <div
+      onMouseDown={(e) => e.preventDefault()}
+      aria-label="Usual around now"
+      role="group"
+      className="no-scrollbar animate-fade-up -mx-2 flex gap-2 overflow-x-auto px-2.5 pt-0.5 pb-2 [mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]"
+    >
+      {chips.map((m) => (
+        <button
+          key={m.item_key}
+          type="button"
+          onClick={() => onTap(m)}
+          className={`flex shrink-0 items-center gap-1.5 rounded-full min-h-10 px-3.5 text-sm ring-1 ring-line transition active:scale-95 ${categoryChip(m.category)}`}
+        >
+          <span>{CATEGORY_EMOJI[m.category] ?? "📦"}</span>
+          <span className="font-semibold">{m.display_name}</span>
+          <span className="text-ink-soft">{money(m.last_amount)}</span>
+        </button>
+      ))}
+    </div>
   );
 }

@@ -12,8 +12,7 @@ import { dateValue, dayLabel, money, moneyWhole, onDay, startOfDay, startOfWeek 
 import { type Expense, type ExpensePatch, type PendingExpense, type Remembered } from "./lib/types";
 import { Login } from "./components/Login";
 import { QuickAdd } from "./components/QuickAdd";
-import { Chips } from "./components/Chips";
-import { PeriodSummary, SummaryStrip } from "./components/Summary";
+import { PeriodSummary } from "./components/Summary";
 import { RecentList } from "./components/RecentList";
 import { AskPrice } from "./components/AskPrice";
 import { Inbox, InboxBanner } from "./components/Inbox";
@@ -937,6 +936,8 @@ function Home({ userId }: { userId: string }) {
       onRemembered={(item, amount, category) => handleRemembered(item, amount, category).then((ok) => (ok && after?.(), ok))}
       onPhoto={(file) => handlePhoto(file).then(after)}
       onStatement={(file) => handleStatement(file).then(after)}
+      onUsual={(m) => void handleChip(m).then((ok) => ok && after?.())}
+      usualsOpen={!!after}
       memory={memory}
       busy={busy}
       day={day}
@@ -970,6 +971,11 @@ function Home({ userId }: { userId: string }) {
       />
     </>
   );
+
+  const weekTotal = useMemo(() => {
+    const from = startOfWeek().getTime();
+    return expenses.reduce((sum, e) => (new Date(e.spent_at).getTime() >= from ? sum + e.amount : sum), 0);
+  }, [expenses]);
 
   // Home only lists today and yesterday; the full history lives in Spending.
   const recent = useMemo(() => {
@@ -1388,8 +1394,6 @@ function Home({ userId }: { userId: string }) {
         onEdit={(id) => openBudget(null, id)}
       />
     ),
-    chips: <Chips memory={memory} onTap={(m) => void handleChip(m)} />,
-    summary: <SummaryStrip expenses={expenses} onOpen={() => open("spending")} />,
     insights: (
       <InsightTeaser
         projected={safe?.projected ?? null}
@@ -1399,8 +1403,12 @@ function Home({ userId }: { userId: string }) {
     ),
     recent:
       recent.length > 0 || expenses.length === 0 ? (
-        <RecentList expenses={recent} onDelete={handleDelete} onUpdate={handleUpdate} limit={80} />
-      ) : null,
+        <RecentList expenses={recent} onDelete={handleDelete} onUpdate={handleUpdate} limit={80} week={weekTotal} />
+      ) : (
+        <p className="px-2 py-3 text-sm text-ink-soft">
+          Nothing logged today or yesterday{weekTotal > 0 && ` · ${money(weekTotal)} this week`}
+        </p>
+      ),
   };
 
   return (
@@ -1559,8 +1567,8 @@ function Home({ userId }: { userId: string }) {
               <>
                 {/* Everything else in your order, from Settings → Home layout. */}
                 {homeLayout.order
-                  // With nothing loaded, every total would be a wrong $0. One-tap items still work.
-                  .filter((id) => !homeLayout.hidden.includes(id) && (!unknown || id === "chips"))
+                  // With nothing loaded, every total would be a wrong $0. You can still log.
+                  .filter((id) => !homeLayout.hidden.includes(id) && !unknown)
                   .map((id, i) => {
                     const section = homeSections[id];
                     return section ? (
