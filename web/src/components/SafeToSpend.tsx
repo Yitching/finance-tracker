@@ -118,15 +118,15 @@ export function SafeToSpend({
   };
 
   return (
-    <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
+    <section className="bg-pop-gradient animate-fade-up rounded-3xl p-4 text-on-pop shadow-lg shadow-pink-200/60 dark:shadow-none">
       <Top
         {...(canOpen && { onClick: () => setWhatIfOpen((o) => !o), "aria-expanded": open })}
         className="block w-full text-left"
       >
         <span className="flex items-center gap-2">
-          <span className="text-sm font-bold text-white">{label}</span>
+          <span className="text-sm font-bold text-on-pop">{label}</span>
           <span className="flex-1" />
-          <span className="text-xs text-white">
+          <span className="text-xs text-on-pop">
             {s.daysLeft} day{s.daysLeft === 1 ? "" : "s"} left
           </span>
           {canOpen && (
@@ -137,14 +137,14 @@ export function SafeToSpend({
         </span>
         <span className="animate-pop mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
           <span className="font-display text-[2.5rem] leading-[1.15] font-extrabold tracking-tight tabular-nums">{headline[0]}</span>
-          {headline[1] && <span className="text-base font-bold text-white">{headline[1]}</span>}
-          {calm && <span className="text-sm text-white tabular-nums">{line}</span>}
+          {headline[1] && <span className="text-base font-bold text-on-pop">{headline[1]}</span>}
+          {calm && <span className="text-sm text-on-pop tabular-nums">{line}</span>}
         </span>
       </Top>
-      {!calm && <p className="mt-1 text-sm text-white">{line}</p>}
+      {!calm && <p className="mt-1 text-sm text-on-pop">{line}</p>}
 
       {s.billsToday > 0 && (
-        <p className="mt-1 text-xs text-white">
+        <p className="mt-1 text-xs text-on-pop">
           {money(s.billsToday)} of bills today: counted in your month, not in today.{" "}
           <button onClick={onManageBills} className="font-bold underline underline-offset-4">
             Change
@@ -164,7 +164,7 @@ export function SafeToSpend({
                 {(["weekday", "weekend"] as const).map((k) => (
                   <label key={k} className="text-xs font-bold">
                     {k === "weekday" ? "Weekdays" : "Weekends (Sat, Sun)"}
-                    <span className="mt-1 flex items-center rounded-xl bg-white px-3 py-2 text-base text-pink-700">
+                    <span className="mt-1 flex items-center rounded-xl bg-pop-chip px-3 py-2 text-base text-pop-chip-ink">
                       $
                       <input
                         value={targetDraft[k]}
@@ -172,7 +172,7 @@ export function SafeToSpend({
                         inputMode="decimal"
                         placeholder={k === "weekday" ? "20" : "40"}
                         aria-label={k === "weekday" ? "Weekday target" : "Weekend target"}
-                        className="w-full bg-transparent pl-1 font-bold tabular-nums outline-none placeholder:text-pink-700/60"
+                        className="w-full bg-transparent pl-1 font-bold tabular-nums outline-none placeholder:text-pop-chip-ink/60"
                       />
                     </span>
                   </label>
@@ -191,12 +191,12 @@ export function SafeToSpend({
                   </button>
                 )}
                 <span className="flex-1" />
-                <button onClick={() => setTargetDraft(null)} className="text-xs font-bold text-white">
+                <button onClick={() => setTargetDraft(null)} className="text-xs font-bold text-on-pop">
                   Cancel
                 </button>
                 <button
                   onClick={saveTarget}
-                  className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+                  className="rounded-full bg-pop-chip px-4 py-1.5 text-xs font-bold text-pop-chip-ink transition active:scale-95"
                 >
                   Save target
                 </button>
@@ -220,7 +220,7 @@ export function SafeToSpend({
               <p className="min-w-0 flex-1">Still need to eat. Set what you'll spend each day until {nextStart}?</p>
               <button
                 onClick={() => setTargetDraft({ weekday: "", weekend: "" })}
-                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+                className="shrink-0 rounded-full bg-pop-chip px-3 py-1.5 text-xs font-bold text-pop-chip-ink transition active:scale-95"
               >
                 Set a daily target
               </button>
@@ -256,24 +256,24 @@ export function SafeToSpend({
                       recovery.onStart(o.months);
                       setPlanOpen(false);
                     }}
-                    className="rounded-xl bg-white px-2 py-2 text-center text-pink-700 transition active:scale-95"
+                    className="rounded-xl bg-pop-chip px-2 py-2 text-center text-pop-chip-ink transition active:scale-95"
                   >
                     <span className="block text-xs font-bold">
                       {o.months} month{o.months === 1 ? "" : "s"}
                     </span>
                     <span className="block font-display text-lg font-extrabold tabular-nums">−{moneyWhole(o.perMonth)}</span>
-                    <span className="block text-[11px] text-pink-900 tabular-nums">budget {moneyWhole(o.budgetAfter)}</span>
+                    <span className="block text-[11px] text-pop-chip-ink tabular-nums">budget {moneyWhole(o.budgetAfter)}</span>
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-white">Starts {recovery.nextLabel}. Anything else you spend before {nextStart} is added to it.</p>
+              <p className="text-xs text-on-pop">Starts {recovery.nextLabel}. Anything else you spend before {nextStart} is added to it.</p>
             </div>
           ) : (
             <div className="flex items-center gap-3">
               <p className="min-w-0 flex-1">Spread the overspend over the next few months?</p>
               <button
                 onClick={() => setPlanOpen(true)}
-                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-pink-700 transition active:scale-95"
+                className="shrink-0 rounded-full bg-pop-chip px-3 py-1.5 text-xs font-bold text-pop-chip-ink transition active:scale-95"
               >
                 Make a recovery plan
               </button>
@@ -283,11 +283,11 @@ export function SafeToSpend({
       )}
 
       <div className="mt-2 flex flex-col-reverse">
-        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-xs text-white">
+        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-xs text-on-pop">
           <button
             onClick={onOpenBudget}
             aria-label={`${periodTitle(period, statementDay)}: ${moneyWhole(s.total)} of ${moneyWhole(budget)}. Change budget`}
-            className="-my-2 min-w-0 truncate py-2 text-left underline decoration-white/40 underline-offset-4"
+            className="-my-2 min-w-0 truncate py-2 text-left underline decoration-on-pop/40 underline-offset-4"
           >
             {moneyWhole(s.total)} of {moneyWhole(budget)} this {statementDay ? "bill" : "month"}
           </button>
@@ -295,9 +295,9 @@ export function SafeToSpend({
             <span className="shrink-0 tabular-nums">On pace for {moneyWhole(s.projected)}</span>
           )}
         </div>
-        <div className="h-1.5 overflow-hidden rounded-full bg-white/30" aria-hidden>
+        <div className="h-1.5 overflow-hidden rounded-full bg-on-pop/30" aria-hidden>
           <div
-            className="h-full rounded-full bg-white"
+            className="h-full rounded-full bg-on-pop"
             style={{ width: `${used * 100}%`, transition: "width 0.8s cubic-bezier(0.22, 1, 0.36, 1)" }}
           />
         </div>
@@ -328,10 +328,10 @@ export function SafeToSpend({
       )}
       {/* What the number already leaves out: with the rest of the detail, or always if there's nothing to open. */}
       {(open || !canOpen) && s.committed > 0 && !s.budgetGone && (
-        <p className="mt-2 text-xs text-white">{money(s.committed)} held back for bills due before {nextStart}.</p>
+        <p className="mt-2 text-xs text-on-pop">{money(s.committed)} held back for bills due before {nextStart}.</p>
       )}
       {(open || !canOpen) && recovery && recovery.off > 0 && (
-        <p className="mt-2 text-xs text-white">
+        <p className="mt-2 text-xs text-on-pop">
           This month's budget is {moneyWhole(budget)}: {money(recovery.off)} off to pay back an earlier month.
         </p>
       )}

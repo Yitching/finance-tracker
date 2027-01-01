@@ -46,10 +46,12 @@ function amountIn(text: string) {
 }
 type TestResult = { ok: boolean; text: string };
 
-const THEMES: { value: Theme; label: string }[] = [
-  { value: "system", label: "📱 System" },
-  { value: "light", label: "☀️ Light" },
-  { value: "dark", label: "🌙 Dark" },
+/** `look`: a tiny picture of the theme, as [background, card, main card]. System shows light and dark. */
+const THEMES: { value: Theme; label: string; hint: string; look: [string, string, string][] }[] = [
+  { value: "system", label: "System", hint: "Follows your phone", look: [["#fff3e6", "#ffffff", "#d1265f"], ["#000000", "#26262d", "#d1265f"]] },
+  { value: "light", label: "Light", hint: "Warm peach", look: [["#fff3e6", "#ffffff", "#d1265f"]] },
+  { value: "dark", label: "Dark", hint: "Pure black", look: [["#000000", "#26262d", "#d1265f"]] },
+  { value: "midnight", label: "Midnight", hint: "Navy and yellow", look: [["#131b30", "#2c3760", "#fdff7f"]] },
 ];
 
 const when = (iso: string) => `${dayLabel(iso)}, ${timeLabel(iso)}`;
@@ -698,22 +700,32 @@ export function Settings({
 
       {group === "look" && (
         <div className="space-y-2">
-          <Fold id="theme" title="Theme" value={{ system: "System", light: "Light", dark: "Dark" }[theme]} open={openFold} onToggle={setOpenFold}>
+          <Fold id="theme" title="Theme" value={THEMES.find((t) => t.value === theme)?.label ?? ""} open={openFold} onToggle={setOpenFold}>
             <section className="space-y-3 rounded-3xl bg-card p-5 ring-1 ring-line">
               <h2 className="text-lg font-semibold">🎨 Appearance</h2>
-              <div className="flex gap-1 rounded-full bg-bg p-1 text-sm">
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Theme">
                 {THEMES.map((t) => (
                   <button
                     key={t.value}
+                    aria-pressed={theme === t.value}
                     onClick={() => {
                       applyTheme(t.value);
                       setTheme(t.value);
                     }}
-                    className={`flex-1 rounded-full px-3 py-1.5 font-medium transition ${
-                      theme === t.value ? "bg-card shadow-sm" : "text-ink-soft"
+                    className={`rounded-2xl p-2 text-left transition active:scale-[0.98] ${
+                      theme === t.value ? "ring-2 ring-accent" : "ring-1 ring-line"
                     }`}
                   >
-                    {t.label}
+                    <span aria-hidden className="flex h-14 overflow-hidden rounded-xl ring-1 ring-line">
+                      {t.look.map(([bg, card, main]) => (
+                        <span key={bg} className="flex flex-1 flex-col gap-1 p-2" style={{ background: bg }}>
+                          <span className="h-5 rounded-md" style={{ background: main }} />
+                          <span className="flex-1 rounded-md" style={{ background: card }} />
+                        </span>
+                      ))}
+                    </span>
+                    <span className="mt-2 block px-1 text-sm font-bold">{t.label}</span>
+                    <span className="block px-1 text-xs text-ink-soft">{t.hint}</span>
                   </button>
                 ))}
               </div>

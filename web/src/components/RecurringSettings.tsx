@@ -282,7 +282,7 @@ function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; o
         onClick={() => onChange(!on)}
         className={`relative h-7 w-12 shrink-0 rounded-full transition ${on ? "bg-accent" : "bg-line"}`}
       >
-        <span className={`absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`} />
+        <span className={`absolute top-0.5 left-0.5 size-6 rounded-full shadow transition-transform ${on ? "translate-x-5 bg-knob" : "bg-white"}`} />
       </button>
     </div>
   );

@@ -33,6 +33,12 @@
   --color-pop-1: #cf4520;
   --color-pop-2: #d1265f;
   --color-pop-3: #ffd166;
+  /* On the bright card and big buttons: text, and the small chips that sit on them. */
+  --color-on-pop: #ffffff;
+  --color-pop-chip: #ffffff;
+  --color-pop-chip-ink: #c6005c;
+  /* The dot of a switch that's on. */
+  --color-knob: #ffffff;
   --color-lime: #d9f99d;
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Spending calendar heat: one coral hue, light → dark. */
@@ -69,6 +75,20 @@
       opacity: 1;
       transform: scale(1);
     }
+  }
+}
+
+/* The glow under the text box. */
+:root {
+  --glow: rgb(255 122 89 / 0.55);
+  --glow-focus: rgb(255 92 138 / 0.6);
+}
+:root[data-theme="dark"] {
+  --glow: rgb(255 122 89 / 0.3);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --glow: rgb(255 122 89 / 0.3);
   }
 }
 
@@ -216,6 +236,37 @@
   --color-heat-5: #ff5c8a;
 }
 
+/* Midnight: navy with a soft yellow card. It's Dark (data-theme="dark", so every dark tint
+   applies) with its own colours on top. */
+:root[data-palette="midnight"] {
+  --color-bg: #131b30;
+  --color-card: #212a47;
+  --color-ink: #f7f8ff;
+  --color-ink-soft: #b7c0da;
+  --color-ink-faint: #9aa5c6;
+  --color-line: #34406a;
+  --color-accent: #fdff7f;
+  --color-accent-soft: #0b5c94;
+  --color-on-accent: #131b30;
+  --color-good: #7bd88f;
+  --color-danger: #ff9a93;
+  --color-pop-1: #fdff7f;
+  --color-pop-2: #f3ee63;
+  --color-on-pop: #131b30;
+  --color-pop-chip: #131b30;
+  --color-pop-chip-ink: #fdff7f;
+  --color-knob: #131b30;
+  --color-heat-1: #1d3a63;
+  --color-heat-2: #1b5488;
+  --color-heat-3: #0a6fb0;
+  --color-heat-4: #66b5ec;
+  --color-heat-5: #b9defa;
+  --color-heat-4-ink: #131b30;
+  --color-heat-5-ink: #131b30;
+  --glow: rgb(3 127 201 / 0.45);
+  --glow-focus: rgb(253 255 127 / 0.28);
+}
+
 html,
 body {
   background-color: var(--color-bg);
@@ -297,12 +348,12 @@ body::before {
 .range-on-pop::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.4);
+  background: color-mix(in srgb, var(--color-on-pop) 40%, transparent);
 }
 .range-on-pop::-moz-range-track {
   height: 6px;
   border-radius: 999px;
-  background: rgb(255 255 255 / 0.4);
+  background: color-mix(in srgb, var(--color-on-pop) 40%, transparent);
 }
 .range-on-pop::-webkit-slider-thumb {
   appearance: none;
@@ -310,7 +361,7 @@ body::before {
   width: 20px;
   height: 20px;
   border-radius: 999px;
-  background: #fff;
+  background: var(--color-on-pop);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
 }
 .range-on-pop::-moz-range-thumb {
@@ -318,7 +369,7 @@ body::before {
   height: 20px;
   border: 0;
   border-radius: 999px;
-  background: #fff;
+  background: var(--color-on-pop);
 }
 
 /* Pots as jars: a wave rolling across the liquid's surface, a slosh when the level
