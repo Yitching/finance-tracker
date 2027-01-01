@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { allCategories } from "../lib/customCategories";
 import { CATEGORY_EMOJI } from "../lib/types";
 
@@ -30,6 +30,13 @@ export function SpendingFilters({
   matches: number | null;
 }) {
   const [more, setMore] = useState(false);
+  const chips = useRef<HTMLDivElement>(null);
+  // Opened on a category from Breakdown: bring its chip into view.
+  useEffect(() => {
+    const row = chips.current;
+    const chip = row?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (row && chip) row.scrollLeft = chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.clientWidth) / 2;
+  }, []);
   const set = (patch: Partial<Filters>) => onChange({ ...filters, ...patch });
 
   return (
@@ -39,10 +46,11 @@ export function SpendingFilters({
         onChange={(e) => set({ text: e.target.value })}
         placeholder="Search expenses"
         aria-label="Search expenses"
-        autoFocus
+        // Not when opened on a category from Breakdown: the keyboard would cover the list.
+        autoFocus={!filters.category}
         className="w-full rounded-xl bg-bg px-3 py-2.5 outline-none ring-1 ring-line focus:ring-accent"
       />
-      <div className="no-scrollbar -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1" role="group" aria-label="Filter by category">
+      <div ref={chips} className="no-scrollbar -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1" role="group" aria-label="Filter by category">
         {["", ...allCategories()].map((c) => (
           <button
             key={c || "all"}

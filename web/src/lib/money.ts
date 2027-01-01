@@ -46,3 +46,6 @@ export const dayLabel =(iso: string) => {
   if (diff === 1) return "Yesterday";
   return d.toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "short" });
 };
+
+/** 0.37 → "37%", and never "0%" for something that is there. */
+export const shareText = (share: number) => (share > 0 && share < 0.005 ? "<1%" : `${Math.round(share * 100)}%`);

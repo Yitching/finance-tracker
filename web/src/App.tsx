@@ -1245,10 +1245,19 @@ function Home({ userId }: { userId: string }) {
             ) : (
               <>
                 <PeriodSummary
+                  key={period.key}
                   period={period}
                   previous={previous}
                   previousTitle={periodTitle(previous, statementDay)}
                   expenses={filteredHistory}
+                  filtered={hasFilters}
+                  onSeeAll={(category) => {
+                    // With the search open, so it's clear why it's only these, and how to clear it.
+                    setFilters({ ...filters, category });
+                    setSpendingPanel("search");
+                    setSpendingView("list");
+                    window.scrollTo({ top: 0 });
+                  }}
                 />
                 {!noBudget && (
                   <PaceChart

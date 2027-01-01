@@ -71,6 +71,9 @@ export function categoryBar(category: string): string {
   return CATEGORY_BAR[category] ?? CATEGORY_BAR.Others;
 }
 
+/** The bar colour as a CSS value, for drawings (a class can't colour an SVG stroke here). */
+export const categoryColour = (category: string) => categoryBar(category).replace(/^bg-\((.+)\)$/, "var($1)");
+
 /** Point each category's variables at its chosen palette colour. */
 export function applyCategoryColours(colours: Record<string, PaletteColour>) {
   const style = document.documentElement.style;
