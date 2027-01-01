@@ -190,7 +190,7 @@ export function SplitSheet({ expense, people, cards, onSave, onClose }: Props) {
         </>
       )}
 
-      <button disabled={!ok} className="bg-pop-gradient min-h-12 w-full rounded-2xl font-bold text-white transition active:scale-[0.98] disabled:opacity-40">
+      <button disabled={!ok} className="bg-pop-gradient min-h-12 w-full rounded-2xl font-bold text-on-pop transition active:scale-[0.98] disabled:opacity-40">
         {before.length ? "Save split" : "Split it"}
       </button>
       {othersPart(expense.split) > 0 && (

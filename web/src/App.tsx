@@ -1729,7 +1729,7 @@ function Home({ userId }: { userId: string }) {
                   setLastMoved(null);
                   feedback("keep");
                 }}
-                className="bg-pop-gradient flex-1 rounded-2xl px-4 py-3 font-bold text-white shadow-md transition active:scale-[0.98]"
+                className="bg-pop-gradient flex-1 rounded-2xl px-4 py-3 font-bold text-on-pop shadow-md transition active:scale-[0.98]"
               >
                 Done
               </button>

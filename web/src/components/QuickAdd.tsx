@@ -133,7 +133,7 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
         e.preventDefault();
         void submit();
       }}
-      className={`rounded-3xl bg-card p-2 shadow-[0_10px_40px_-8px_rgba(255,122,89,0.55)] ring-1 ring-line transition-shadow focus-within:shadow-[0_12px_48px_-6px_rgba(255,92,138,0.6)] focus-within:ring-2 focus-within:ring-pop-1 dark:shadow-[0_10px_40px_-10px_rgba(255,122,89,0.3)] ${day ? "ring-2 ring-accent" : ""}`}
+      className={`rounded-3xl bg-card p-2 shadow-[0_10px_40px_-8px_var(--glow)] ring-1 ring-line transition-shadow focus-within:shadow-[0_12px_48px_-6px_var(--glow-focus)] focus-within:ring-2 focus-within:ring-pop-1 dark:shadow-[0_10px_40px_-10px_var(--glow)] ${day ? "ring-2 ring-accent" : ""}`}
     >
       {pay && paying && (
         <div
@@ -319,9 +319,9 @@ export function QuickAdd({ draft, onSubmit, onRemembered, onPhoto, onStatement, 
           type="submit"
           disabled={busy || !text.trim()}
           aria-label="Add"
-          className="bg-pop-gradient grid size-12 shrink-0 place-items-center rounded-2xl text-xl font-bold text-white shadow-md shadow-pink-200/70 transition active:scale-95 disabled:opacity-40 dark:shadow-none"
+          className="bg-pop-gradient grid size-12 shrink-0 place-items-center rounded-2xl text-xl font-bold text-on-pop shadow-md shadow-pink-200/70 transition active:scale-95 disabled:opacity-40 dark:shadow-none"
         >
-          {busy ? <span className="size-5 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : "↑"}
+          {busy ? <span className="size-5 animate-spin rounded-full border-2 border-on-pop/40 border-t-on-pop" /> : "↑"}
         </button>
       </div>
     </form>

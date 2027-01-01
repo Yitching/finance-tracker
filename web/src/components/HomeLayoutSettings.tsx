@@ -49,7 +49,7 @@ export function HomeLayoutSettings({
       </p>
       <button
         onClick={onArrange}
-        className="bg-pop-gradient w-full rounded-xl px-4 py-2.5 text-sm font-bold text-white shadow-md transition active:scale-[0.98]"
+        className="bg-pop-gradient w-full rounded-xl px-4 py-2.5 text-sm font-bold text-on-pop shadow-md transition active:scale-[0.98]"
       >
         Arrange on Home screen
       </button>
@@ -91,7 +91,7 @@ export function HomeLayoutSettings({
                 className={`relative ml-1 h-7 w-12 shrink-0 rounded-full transition ${shown ? "bg-accent" : "bg-line"}`}
               >
                 <span
-                  className={`absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform ${shown ? "translate-x-5" : ""}`}
+                  className={`absolute top-0.5 left-0.5 size-6 rounded-full shadow transition-transform ${shown ? "translate-x-5 bg-knob" : "bg-white"}`}
                 />
               </button>
             </li>

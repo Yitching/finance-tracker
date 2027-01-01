@@ -107,7 +107,7 @@ export function TripsScreen({
           const today = dateValue();
           setEditing({ name: "", emoji: "✈️", start_date: today, end_date: today, budget: null });
         }}
-        className="bg-pop-gradient w-full rounded-2xl px-4 py-3 font-bold text-white shadow-md transition active:scale-[0.98]"
+        className="bg-pop-gradient w-full rounded-2xl px-4 py-3 font-bold text-on-pop shadow-md transition active:scale-[0.98]"
       >
         + Plan a trip
       </button>
@@ -170,12 +170,12 @@ function TripPage({
 
   return (
     <div className="space-y-5">
-      <section className="bg-pop-gradient animate-fade-up rounded-3xl p-5 text-white shadow-lg shadow-pink-200/60 dark:shadow-none">
+      <section className="bg-pop-gradient animate-fade-up rounded-3xl p-5 text-on-pop shadow-lg shadow-pink-200/60 dark:shadow-none">
         <div className="flex items-start gap-3">
           <span className="text-4xl">{trip.emoji}</span>
           <div className="min-w-0 flex-1">
             <div className="text-xl font-extrabold break-words">{trip.name}</div>
-            <div className="text-sm text-white">
+            <div className="text-sm text-on-pop">
               {tripDates(trip)} ·{" "}
               {s.status === "on" ? `day ${s.dayOf} of ${s.days}` : s.status === "upcoming" ? "starts soon" : `${s.days} days`}
             </div>
@@ -185,7 +185,7 @@ function TripPage({
           </button>
         </div>
         <div className="mt-4 text-4xl font-extrabold tracking-tight tabular-nums">{money(s.spent)}</div>
-        <div className="text-sm text-white">
+        <div className="text-sm text-on-pop">
           {trip.budget === null
             ? "spent so far"
             : s.left !== null && s.left >= 0
@@ -193,8 +193,8 @@ function TripPage({
               : `of ${moneyWhole(trip.budget)} · ${money(-(s.left ?? 0))} over`}
         </div>
         {trip.budget !== null && (
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/30" aria-hidden>
-            <div className="h-full rounded-full bg-white" style={{ width: `${used * 100}%` }} />
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-on-pop/30" aria-hidden>
+            <div className="h-full rounded-full bg-on-pop" style={{ width: `${used * 100}%` }} />
           </div>
         )}
         {s.perDayLeft !== null && s.status !== "done" && (

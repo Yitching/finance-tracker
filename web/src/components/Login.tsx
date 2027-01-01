@@ -82,7 +82,7 @@ export function Login() {
           />
           <button
             disabled={busy}
-            className="bg-pop-gradient w-full rounded-2xl px-4 py-4 text-lg font-bold text-white shadow-md shadow-pink-200/70 active:scale-[0.98] disabled:opacity-60 dark:shadow-none"
+            className="bg-pop-gradient w-full rounded-2xl px-4 py-4 text-lg font-bold text-on-pop shadow-md shadow-pink-200/70 active:scale-[0.98] disabled:opacity-60 dark:shadow-none"
           >
             {joining ? (busy ? "Setting up…" : "Create my account") : busy ? "Signing in…" : "Sign in"}
           </button>
